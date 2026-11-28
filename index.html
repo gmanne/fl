@@ -44,7 +44,7 @@ p{margin:6px 0}.mute{color:var(--mute)}.small{font-size:13px}
 .item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin:8px 0;color:inherit;font:inherit;cursor:pointer;min-height:64px}
 .av{width:44px;height:44px;border-radius:22px;display:grid;place-items:center;font:600 14px 'IBM Plex Mono';background:var(--badbg);color:var(--bad);flex:none}
 .st{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
-.st.fresh{background:var(--okbg);color:var(--ok)}.st.soon{background:var(--warnbg);color:var(--warn)}.st.past{background:var(--badbg);color:var(--bad)}.st.day0,.st.changed{background:var(--accbg);color:var(--acc2)}
+.st.fresh{background:var(--okbg);color:var(--ok)}.st.first{background:var(--badbg);color:var(--bad)}.st.soon{background:var(--warnbg);color:var(--warn)}.st.past{background:var(--badbg);color:var(--bad)}.st.day0,.st.changed{background:var(--accbg);color:var(--acc2)}
 .demo{font:600 11px 'IBM Plex Sans',system-ui,sans-serif;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin-left:6px}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border:0;border-radius:14px;background:var(--acc);color:#fff;font:600 16px 'IBM Plex Sans',system-ui,sans-serif;cursor:pointer;padding:0 16px}
 .btn.alt{background:var(--card);color:var(--acc2);border:1.5px solid var(--acc2)}.btn.danger{background:var(--card);color:var(--bad);border:1.5px solid var(--bad)}
@@ -65,7 +65,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .pass{color:var(--ok);font-weight:600}.fail{color:var(--bad);font-weight:600}.na{color:var(--mute)}
 .big{border-radius:18px;padding:18px;display:flex;gap:14px;align-items:center;margin:12px 0}
 .big b{font-size:30px;letter-spacing:.02em;display:block;line-height:1.1}
-.big.fresh{background:var(--okbg);color:var(--ok)}.big.soon{background:var(--warnbg);color:var(--warn)}.big.past{background:var(--badbg);color:var(--bad)}.big.day0,.big.changed{background:var(--accbg);color:var(--acc2)}
+.big.fresh{background:var(--okbg);color:var(--ok)}.big.first{background:var(--badbg);color:var(--bad)}.big.soon{background:var(--warnbg);color:var(--warn)}.big.past{background:var(--badbg);color:var(--bad)}.big.day0,.big.changed{background:var(--accbg);color:var(--acc2)}
 .meter{position:relative;height:10px;border-radius:5px;background:var(--soft);margin:10px 0 4px}.meter i{position:absolute;left:0;top:0;bottom:0;border-radius:5px}.meter s{position:absolute;top:-4px;width:2px;height:18px;background:var(--ink)}
 .num{font-family:'IBM Plex Mono',monospace;font-weight:600;white-space:nowrap}
 .list li{margin:8px 0}
@@ -98,16 +98,18 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;b
 {
 const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
-const FOODS={tomato:{name:'Tomato',code:'T'},strawberry:{name:'Strawberry',code:'S'},other:{name:'Other',code:'P'}};
-/* V7 box: fruit circle in the middle; TWO swatches at the side, back to front: 18% gray B, highlighter E */
-const ROIS0={food:{x:.5,y:.5,s:.42},B:{x:.61,y:.74,s:.07},E:{x:.39,y:.74,s:.07}};  /* V11: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
-const ROI_NAME={food:'Fruit circle',B:'Gray',E:'Highlighter'};
+const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
+const FOOD='strawberry';
+const APP_VERSION='17';
+/* Box: berry circle in the middle; TWO swatches 60 mm behind it: 18% gray (B) and highlighter (E) */
+const ROIS0={food:{x:.5,y:.5,s:.42},B:{x:.61,y:.74,s:.07},E:{x:.39,y:.74,s:.07}};  /* box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
+const ROI_NAME={food:'Berry circle',B:'Gray',E:'Highlighter'};
 const MARK_ORDER=['food','B','E'];
-/* The camera looks straight down, so a fruit must be ROLLED (not spun) to show new surface.
-   Both fruits: 4 views, rolled a quarter turn (90 degrees) between views.
-   Comparison (parent's plan): 2 views half a turn apart = views 1 and 3 of the same scan. */
-const VIEW_OPTS={tomato:[1,2,4],strawberry:[1,2,4],other:[1,2,4]};
-const VIEW_IDX={tomato:{1:[0],2:[0,2],4:[0,1,2,3]},strawberry:{1:[0],2:[0,2],4:[0,1,2,3]},other:{1:[0],2:[0,2],4:[0,1,2,3]}};
+/* The camera looks straight down, so a berry must be ROLLED (not spun) to show new surface.
+   4 sides, rolled a quarter turn (90 degrees) between sides; or 2 sides half a turn apart if Stage 0 shows that is enough.
+   Each side = 1 UV photo + 1 white photo, so a scan is 8 photos (4 sides) or 4 photos (2 sides). */
+const VIEW_OPTS={strawberry:[2,4]};
+const VIEW_IDX={strawberry:{2:[0,2],4:[0,1,2,3]}};
 const viewsFor=f=>(S.settings.views&&S.settings.views[f])||4;
 const maxViews=f=>Math.max(...VIEW_OPTS[f]);
 function viewName(food,k,N){if(N===2)return k===1?'Side 1':'Side 3 (rolled half a turn)';return 'Side '+k}
@@ -125,40 +127,55 @@ const f2=(v,n=2)=>v==null||isNaN(v)?'—':(+v).toFixed(n);
 
 /* ---------- data ---------- */
 function demoItems(){
-  const mk=(id,label,food,ago,pts)=>{const d0=addDays(today(),-ago),b=food==='tomato'?{glow:.42,look:.95}:{glow:.31,look:.62};
-    return {id,label,food,demo:true,day0:ds(d0),scans:pts.map(([day,g,l])=>({date:ds(addDays(d0,day)),day,glow:b.glow*(1+g/100),look:b.look*(1+l/100),sides:[]}))}};
-  return [mk('d1','T1','tomato',6,[[0,0,0],[1,1.5,-.5],[2,3,-1],[3,5,-1.5],[4,7,-2.5],[5,9,-3],[6,12,-4]]),
-          mk('d2','S1','strawberry',2,[[0,0,0],[1,2,-1],[2,4,-2]]),
-          mk('d3','S2','strawberry',4,[[0,0,0],[1,4,-2],[2,9,-4],[3,15,-7],[4,21,-10]]),
-          mk('d4','T2','tomato',1,[[0,0,0],[1,1,-.5]])];
+  const mk=(id,label,ago,pts,quick)=>{const d0=addDays(today(),-ago),b={glow:.31,look:.62,w:18.0};
+    return {id,label,food:FOOD,demo:true,quick:!!quick,w0:b.w,day0:ds(d0),scans:pts.map(([day,g,l,wl,m])=>({date:ds(addDays(d0,day)),day,glow:b.glow*(1+g/100),look:b.look*(1+l/100),weight:+(b.w*(1-wl/100)).toFixed(1),mold:!!m,sides:[]}))}};
+  return [mk('d1','S1',2,[[0,0,0,0],[1,2,-1,1.2],[2,4,-2,2.5]]),
+          mk('d2','S2',4,[[0,0,0,0],[1,4,-2,1.5],[2,9,-4,3.1],[3,15,-7,4.8],[4,21,-10,6.6,1]]),
+          mk('d3','S3',0,[[0,12,-5,0]],true)];
 }
-const ERR0={tomato:{glow:6,look:3},strawberry:{glow:8,look:4},other:{glow:8,look:4}};
-function fresh(){return {v:4,settings:{cameraId:'',presets:{},rois:clone(ROIS0),err:clone(ERR0),errSource:{},lead:{tomato:3,strawberry:2},wlimit:{tomato:null,strawberry:null},tri:{tomato:{cut:null,dir:'up'},strawberry:{cut:null,dir:'up'}},views:{tomato:4,strawberry:4,other:4},viewsV:2,baseE:null,setupDone:false,photoMode:'research',keepFull:false},items:demoItems(),tests:[]}}
-function migrate(j){ /* v1/v2 data -> v4: new names, highlighter instead of copy paper, measuring error instead of 3xCV */
-  if(j.v===4)return j;
-  if(j.v===3){const s=j.settings||{};Object.keys(s).forEach(k=>{if(/^wo[b]/.test(k)){s[k.replace(/^wo[b][a-z]*/,'err')]=s[k];delete s[k]}});j.v=4;return j}
-  const s=j.settings||{};s.rois=clone(ROIS0);s.err=clone(ERR0);s.errSource={};s.sides=4;s.baseE=null;s.setupDone=false;delete s.noise;delete s.baseD;
-  (j.items||[]).forEach(it=>it.scans.forEach(sc=>{if(sc.glow==null){sc.glow=sc.uv;sc.look=sc.color;sc.sides=[];sc.old=true}}));
-  j.tests=[];j.v=4;j.migrated=true;return j}
-function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.settings)return migrate(j)}catch(e){}return fresh()}
-let S=load();if(!S.settings.views||S.settings.viewsV!==2){S.settings.views={tomato:4,strawberry:4,other:4};S.settings.viewsV=2;delete S.settings.sides}if(!S.settings.photoMode)S.settings.photoMode='research';if(S.settings.keepFull==null)S.settings.keepFull=false;if(!S.tests)S.tests=[];if(S.settings.rois&&(S.settings.rois.A||S.settings.rois.C)){S.settings.rois={food:S.settings.rois.food||clone(ROIS0.food),B:clone(ROIS0.B),E:clone(ROIS0.E)};S.settings.setupDone=false;delete S.settings.baseA} /* V7 box: only gray + highlighter; setup must be redone */let lastCap=null;
+const ERR0={strawberry:{glow:8,look:4}};
+const LINE0=()=>({uv:{m:null,c:null},white:{m:null,c:null}});
+function fresh(){return {v:6,settings:{cameraId:'',presets:{},rois:clone(ROIS0),err:clone(ERR0),errSource:{},wlimit:{strawberry:null},line:LINE0(),views:{strawberry:4},baseE:null,setupDone:false,photoMode:'research',keepFull:false},items:demoItems(),tests:[]}}
+function migrate(j){
+  if(j.v<4){ /* very old data (v1-v3): numbers were measured a different way; keep them but redo setup */
+    const s=j.settings||{};s.rois=clone(ROIS0);s.err=clone(ERR0);s.errSource={};s.baseE=null;s.setupDone=false;
+    (j.items||[]).forEach(it=>it.scans.forEach(sc=>{if(sc.glow==null){sc.glow=sc.uv;sc.look=sc.color;sc.sides=[];sc.old=true}}));j.tests=[];j.v=4}
+  if(j.v===4){ /* v4 -> v5 (app version 14): strawberries only, 2 swatches, no FreshIndex / lead time / storage */
+    const s=j.settings||{};
+    j.items=(j.items||[]).filter(i=>i.food==='strawberry');j.tests=(j.tests||[]).filter(t=>t.food==='strawberry');
+    j.items.forEach(i=>{delete i.store;i.scans.forEach(sc=>{delete sc.sec})});
+    const v=(s.views||{}).strawberry;s.views={strawberry:v===2?2:4};
+    s.err={strawberry:(s.err||{}).strawberry||clone(ERR0.strawberry)};s.errSource={strawberry:(s.errSource||{}).strawberry};
+    if(s.errBy)s.errBy={strawberry:s.errBy.strawberry};
+    s.wlimit={strawberry:(s.wlimit||{}).strawberry??null};
+    ['tri','lead','viewsV','sides','noise','baseD','baseA'].forEach(k=>delete s[k]);
+    if(s.rois&&(s.rois.A||s.rois.C)){s.rois={food:s.rois.food||clone(ROIS0.food),B:clone(ROIS0.B),E:clone(ROIS0.E)};s.setupDone=false}
+    delete j.migrated;j.v=5}
+  if(j.v===5){ /* v5 -> v6 (app version 15): days-left lines replace the Use-first cut-offs */
+    const s=j.settings||{};delete s.cut;delete s.tri;s.line=LINE0();j.v=6}
+  return j}
+function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.settings){const old=j.v;const m=migrate(j);if(old!==m.v)try{localStorage.setItem(KEY,JSON.stringify(m))}catch(e){}return m}}catch(e){}return fresh()}
+let S=load();if(!S.settings.photoMode)S.settings.photoMode='research';if(S.settings.keepFull==null)S.settings.keepFull=false;if(!S.tests)S.tests=[];if(!S.settings.line)S.settings.line=LINE0();
+let lastCap=null;
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 
-/* FreshIndex: is the change since Day 0 bigger than the measuring error? (change ÷ measuring error, averaged over UV glow and white-light brightness) */
+/* Status of one berry.
+   Daily tracking (build batch): tracked until past best (Option D: earliest of blind score 3+, weight-loss limit, first mold).
+   One-scan check (blind batch / everyday use): sorted on its FIRST scan by the frozen cut-off: Use first or Can wait. */
+/* Days left from ONE scan: a best-fit straight line from the build batch, y = m x + c
+   (y = days left, x = UV glow or white-light brightness, both from MGV ÷ swatch MGV). Rounded to a whole day, 0 to "4 or more". */
+const BAND=d=>d<=1?{k:'first',name:'Use first'}:d<=3?{k:'soon',name:'Use soon'}:{k:'fresh',name:'Can wait'};
+const dlTxt=d=>d==null?'—':d>=4?'4 or more':String(d);
+function predict(kind,v){const L=(S.settings.line||{})[kind]||{};if(L.m==null||L.c==null||!isFinite(L.m)||!isFinite(L.c)||v==null)return null;
+  const raw=L.m*v+L.c,d=Math.max(0,Math.min(4,Math.round(raw)));return Object.assign({d,raw},BAND(d))}
 function evalItem(it){
-  const W0=S.settings.err[it.food]||S.settings.err.other,W={glow:Math.max(.5,W0.glow),look:Math.max(.5,W0.look)}, L=S.settings.lead[it.food], b=it.scans[0];let det=null;
-  const two=sc=>sc.sides&&sc.sides.length>=3?{g:(sc.sides[0].glow+sc.sides[2].glow)/2,l:(sc.sides[0].look+sc.sides[2].look)/2}:null;
-  const W2b=((S.settings.errBy||{})[it.food]||{})[2],W2=W2b?{glow:Math.max(.5,W2b.glow),look:Math.max(.5,W2b.look)}:W,b2=two(b);
-  it.scans.forEach((sc,i)=>{sc.dG=(sc.glow-b.glow)/b.glow*100;sc.dL=(sc.look-b.look)/b.look*100;sc.wG=Math.abs(sc.dG)/W.glow;sc.wL=Math.abs(sc.dL)/W.look;sc.fs=(sc.wG+sc.wL)/2;if(det===null&&i>0&&sc.fs>=1)det=sc.day;
-    const t=two(sc);sc.fs2=(t&&b2)?(Math.abs((t.g-b2.g)/b2.g*100)/W2.glow+Math.abs((t.l-b2.l)/b2.l*100)/W2.look)/2:null});
-  const last=it.scans[it.scans.length-1];let status,label,detail,left=null;
-  const tg=it.quick?triage(it.food,b.glow):null;
-  if(it.quick){status=tg?tg.k:'day0';label=tg?tg.name:'One scan saved';detail=tg?tg.why+' (sorted on its first scan; later scans are only for the answer key)':'Set the one-scan cut-off in Your data to sort this fruit'}
-  else if(it.scans.length===1){status='day0';label='Day 0 saved';detail='Scan again tomorrow to see a change'}
-  else if(det===null){status='fresh';label='Fresh';detail='The change is still smaller than the measuring error'}
-  else if(L==null){status='changed';label='Changed';detail='Real change since Day '+det+'. No days-left prediction for this food yet'}
-  else{left=L-(last.day-det);if(left<=0){status='past';label='Past best';detail='Use today or compost'}else{status='soon';label='Use soon';detail='About '+left+' day'+(left>1?'s':'')+' left · changing since Day '+det}}
-  return {status,label,detail,left,det,last,W,W2,W2set:!!W2b,L};
+  const last=it.scans[it.scans.length-1],first=it.scans[0],pb=pastBest(it);let status,label,detail;
+  const uvF=it.quick?predict('uv',first.glow):null,wF=it.quick?predict('white',first.look):null;
+  if(it.quick){status=uvF?uvF.k:'day0';label=uvF?(uvF.d>=4?'4+ days':uvF.d+(uvF.d===1?' day':' days'))+' · '+uvF.name:'One scan saved';detail=uvF?'About '+dlTxt(uvF.d)+' day'+(uvF.d===1?'':'s')+' left before it goes bad':'Enter the UV days-left line in Your data → Method settings to get a prediction'}
+  else if(pb.day!=null){status='past';label='Past best';detail='Day '+pb.day+' ('+pb.by+')'}
+  else if(it.scans.length===1){status='day0';label='Day 0 saved';detail='Scan and weigh it again tomorrow'}
+  else{status='day0';label='Tracking';detail='Not past best yet · scan, weigh and check for mold every day'}
+  return {status,label,detail,last,pb,uvF,wF};
 }
 
 /* ---------- camera ---------- */
@@ -304,13 +321,13 @@ async function exportZip(list,zipName,info){if(!list.length){info.textContent='N
 function askFree(list){const mb=list.reduce((a,p)=>a+(p.size||0),0);
   sheet(`<h2>Free up space on the phone?</h2><p class="mute">Once the zip is copied to your computer or Google Drive, these ${list.length} full photos (${fmtMB(mb)}) can be removed from the phone. Numbers, small previews and the blind-test scoring sheets stay.</p><div class="grid2"><button class="btn alt" id="no">Later</button><button class="btn danger" id="yes">Delete now</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
     d.querySelector('#yes').onclick=async()=>{await putPhotos(list.map(p=>Object.assign(p,{blob:null})));close();render()}})}
-const RUBRIC='Score each photo 0-4 using only what you see.\nTomato: 0 bright smooth glossy; 1 slightly duller; 2 fine wrinkles or one small dull/soft-looking spot; 3 clear wrinkling, sunken or water-soaked spot, or split (= past best); 4 collapsed or leaking.\nStrawberry: 0 bright red glossy plump; 1 slightly duller or darker; 2 darkening, slightly shrunken, seeds sinking; 3 soft dark or leaking area, or any fuzz (= past best); 4 collapsed or leaking.\n';
+const RUBRIC='Score each sheet 0-4 using only what you see.\nStrawberry: 0 bright red glossy plump; 1 slightly duller or darker; 2 darkening, slightly shrunken, seeds sinking; 3 soft dark or leaking area, or any fuzz (= past best); 4 collapsed or leaking.\n';
 async function blindPack(list,info){if(!list.length){info.textContent='No scoring sheets to pack yet.';return}
   info.textContent='Packing '+list.length+' scoring sheets…';const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',used=new Set(),code=()=>{let c;do{c=Array.from({length:4},()=>A[Math.floor(Math.random()*A.length)]).join('')}while(used.has(c));used.add(c);return c};
   const sh=list.slice().sort(()=>Math.random()-.5).map(p=>({p,c:code()})),stamp=ds(today()),files=[];
   for(const x of sh)files.push({name:'BlindPack_'+stamp+'/'+x.c+'.'+extOf(x.p.blob),data:new Uint8Array(await x.p.blob.arrayBuffer())});
   files.push({name:'BlindPack_'+stamp+'/scoring_sheet.csv',data:txt(['code,score_0_to_4,notes',...sh.map(x=>x.c+',,')].join('\n'))});
-  files.push({name:'BlindPack_'+stamp+'/README.txt',data:txt('FreshLight blind scoring pack, '+stamp+'\n'+sh.length+' scoring sheets (each = the 4 white-light sides of one fruit on one day), shuffled and renamed with random codes. No dates, items or numbers. Score each sheet on its own, without looking anything up.\nFill in scoring_sheet.csv.\n\n'+RUBRIC)});
+  files.push({name:'BlindPack_'+stamp+'/README.txt',data:txt('FreshLight blind scoring pack, '+stamp+'\n'+sh.length+' scoring sheets (each = the white-light sides of one berry on one day), shuffled and renamed with random codes. No dates, items or numbers. Score each sheet on its own, without looking anything up.\nFill in scoring_sheet.csv.\n\n'+RUBRIC)});
   const key=new Blob([['code,file,item,food,date,day',...sh.map(x=>[x.c,x.p.name,x.p.label,x.p.food,x.p.date,x.p.day].map(cell).join(','))].join('\n')],{type:'text/csv'});
   info.textContent='';
   offer('Blind scoring pack ready',[{label:'Save photo pack',name:'BlindPack_'+stamp+'.zip',blob:makeZip(files)},{label:'Save answer key (keep sealed)',name:'BlindPack_'+stamp+'_KEY.csv',blob:key}],
@@ -332,12 +349,12 @@ async function vBlind(){
     setDock(`<button class="btn alt" id="stop">Stop for now</button>`);on('stop',()=>{ctx.mode=null;vBlind()});return}
   ctx.mode=null;const done=sh.filter(p=>B.scores[p.id]),both=done.filter(p=>B.scores[p.id].b!=null);
   const same=both.filter(p=>B.scores[p.id].a===B.scores[p.id].b).length,near=both.filter(p=>Math.abs(B.scores[p.id].a-B.scores[p.id].b)<=1).length;
-  app.innerHTML=`<h1>Blind scoring</h1><p class="mute">Each sheet shows the 4 white-light sides of one fruit on one day, with a random code. No fruit name, no day, no numbers. Score them in random order, at the end of each batch.</p>
+  app.innerHTML=`<h1>Blind scoring</h1><p class="mute">Each sheet shows the white-light sides of one berry on one day, with a random code. No label, no day, no numbers. Score them in random order, at the end of each batch.</p>
    <div class="card"><div class="chk"><span>Sheets waiting</span><span class="num">${todo.length}</span></div><div class="chk"><span>Sheets scored</span><span class="num">${done.length}</span></div>
    ${both.length?`<div class="chk"><span>Re-score check: same score</span><span class="num">${same} of ${both.length}</span></div><div class="chk"><span>Re-score check: within 1 point</span><span class="num">${near} of ${both.length}</span></div>`:''}</div>
    <button class="btn" id="go1" ${todo.length?'':'disabled'}>Score the next sheet</button>
    <button class="btn alt" id="go2" style="margin-top:8px" ${todo.length||!done.length?'disabled':''}>${re.length?'Continue the re-score check':'Start the re-score check (1 in 5 sheets, a few days later)'}</button>
-   <p class="small mute">Past best for each fruit = the earliest of: a blind score of 3 or more, weight loss reaching the limit set in Method settings, or the first mold. See "Download past-best CSV" in Your data.</p>`;
+   <p class="small mute">Past best for each berry = the earliest of: a blind score of 3 or more, weight loss reaching the limit set in Method settings, or the first mold. See "Download past-best CSV" in Your data.</p>`;
   on('go1',()=>{ctx.mode='score';vBlind()});
   on('go2',()=>{if(!re.length){const pool=done.filter(p=>!B.scores[p.id].re).sort(()=>Math.random()-.5),n=Math.max(1,Math.ceil(done.length/5));pool.slice(0,n).forEach(p=>B.scores[p.id].re=true);save()}ctx.mode='rescore';vBlind()});
   setDock('')}
@@ -350,7 +367,7 @@ function setDock(html,two){dock.innerHTML=html?'<div class="in'+(two?' two':'')+
 function mountCam(){const slot=app.querySelector('[data-cam]');if(slot){slot.replaceWith(box);drawOv()}}
 function on(id,fn){const e=document.getElementById(id);if(e)e.onclick=fn}
 function render(){
-  $('#back').hidden=view==='home';$('#ttl').textContent={home:'FreshLight',setup:'Setup',scan:'Scan',result:'Result',item:'History',data:'Your data',newitem:'New item',putback:'Put-back test',how:'How it works',blind:'Blind scoring'}[view]||'FreshLight';
+  $('#back').hidden=view==='home';$('#ttl').textContent={home:'FreshLight',setup:'Setup',scan:'Scan',result:'Result',item:'History',data:'Your data',newitem:'New strawberry',putback:'Put-back test',how:'How it works',blind:'Blind scoring'}[view]||'FreshLight';
   ({home:vHome,setup:vSetup,newitem:vNew,scan:vScan,result:vResult,item:vItem,data:vData,putback:vPutBack,how:vHow,blind:vBlind})[view]();setMode();
 }
 function sheet(html,bind){const d=document.createElement('div');d.className='sheet';d.innerHTML='<div class="in">'+html+'</div>';document.body.appendChild(d);d.addEventListener('click',e=>{if(e.target===d)d.remove()});bind(d,()=>d.remove())}
@@ -358,35 +375,36 @@ const chkHtml=checks=>checks.map(([t,ok])=>`<div class="chk"><span>${t}</span><s
 
 /* ---------- home ---------- */
 function vHome(){
-  const ev=S.items.map(it=>[it,evalItem(it)]),cnt=k=>ev.filter(x=>x[1].status===k).length;
-  app.innerHTML=`<h1>My produce</h1><p class="mute">Scan each fruit once a day: lay it on its side, take a UV and a white photo, roll it a quarter turn, repeat (${viewsFor('tomato')} sides per tomato, ${viewsFor('strawberry')} per strawberry).</p><p class="mute" style="font-size:12px">FreshLight version 13 (app, box and plan revision 13)</p>
-  ${S.migrated?`<div class="note w"><b>Updated to the V5 box.</b> The copy-paper patch is gone and the highlighter is now the UV reference, so please run Setup again. Your old numbers are kept but were measured the old way.</div>`:''}
+  const ev=S.items.map(it=>[it,evalItem(it)]),N=viewsFor(FOOD),cnt=f=>ev.filter(f).length,ord=x=>({past:0,first:1,soon:2,day0:3,fresh:4}[x[1].status]);
+  const everyday=S.settings.photoMode==='everyday';
+  app.innerHTML=`<h1>My strawberries</h1><p class="mute">${everyday?'Everyday mode: scan each berry once and see about how many days it has left.':'Research mode.'} A scan = berry on its side, tip at the door mark; one UV and one white photo; roll it a quarter turn; repeat for ${N} sides (${2*N} photos).</p>
   <div id="stor"></div>
-  ${S.settings.setupDone?'':`<div class="note"><b>First time?</b> Run the one-time setup so the app knows your camera, the fruit circle and the two swatches.</div>`}
-  <div class="kpis"><div class="kpi"><b style="color:var(--ok)">${cnt('fresh')+cnt('day0')}</b><span class="small">Fresh</span></div><div class="kpi"><b style="color:var(--warn)">${cnt('soon')}</b><span class="small">Use soon</span></div><div class="kpi"><b style="color:var(--bad)">${cnt('past')}</b><span class="small">Past best</span></div></div>
-  ${ev.length?ev.sort((a,b)=>({past:0,soon:1,changed:2,fresh:3,day0:4}[a[1].status]-{past:0,soon:1,changed:2,fresh:3,day0:4}[b[1].status])).map(([it,e])=>`<button class="item" data-id="${it.id}"><span class="av">${esc(it.label.slice(0,3))}</span><span class="grow"><b>${FOODS[it.food].name}</b>${it.demo?'<span class="demo">Example</span>':''}<br><span class="small mute">${it.quick?'One-scan check':'Day '+dayDiff(it.day0,ds(today()))} · ${STORE[it.store||'counter']} · last scan ${nice(e.last.date)}</span></span><span class="st ${e.status}">${e.label}</span></button>`).join(''):'<div class="card mute">No items yet. Add one to take its Day 0 scan.</div>'}
+  ${S.settings.setupDone?'':`<div class="note"><b>First time?</b> Run the one-time setup so the app knows your camera, the berry circle and the two swatches (18% gray and highlighter).</div>`}
+  <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="kpi"><b style="color:var(--bad)">${cnt(x=>x[1].status==='first')}</b><span class="small">Use first (0–1 day)</span></div><div class="kpi"><b style="color:var(--warn)">${cnt(x=>x[1].status==='soon')}</b><span class="small">Use soon (2–3 days)</span></div><div class="kpi"><b style="color:var(--ok)">${cnt(x=>x[1].status==='fresh')}</b><span class="small">Can wait (4+ days)</span></div>${everyday?'':`<div class="kpi"><b style="color:var(--acc2)">${cnt(x=>!x[0].quick&&x[1].status!=='past')}</b><span class="small">Tracking</span></div><div class="kpi"><b style="color:var(--bad)">${cnt(x=>x[1].status==='past')}</b><span class="small">Past best</span></div>`}</div>
+  ${ev.length?ev.sort((a,b)=>ord(a)-ord(b)).map(([it,e])=>`<button class="item" data-id="${it.id}"><span class="av">${esc(it.label.slice(0,3))}</span><span class="grow"><b>${it.quick?'One-scan check':'Daily tracking'}</b>${it.demo?'<span class="demo">Example</span>':''}<br><span class="small mute">${it.quick?'':'Day '+dayDiff(it.day0,ds(today()))+' · '}last scan ${nice(e.last.date)}</span></span><span class="st ${e.status}">${e.label}</span></button>`).join(''):'<div class="card mute">No berries yet. Tap the button below to scan one.</div>'}
   <div class="grid2" style="margin-top:14px"><button class="btn alt" id="hSetup">Setup</button><button class="btn alt" id="hPut">Put-back test</button><button class="btn alt" id="hHow">How it works</button><button class="btn alt" id="hData">Your data</button></div>
-  <p class="small mute" style="margin-top:14px">Items marked Example are made-up data so you can explore. History is saved only on this phone; there is no account.</p>`;
+  <p class="small mute" style="margin-top:14px">Items marked Example are made-up data so you can explore (delete them in Your data). Everything is saved only on this phone; there is no account.</p>
+  <p class="small mute">FreshLight version ${APP_VERSION} (app, box and plan all version ${APP_VERSION})</p>`;
   app.querySelectorAll('.item').forEach(b=>b.onclick=()=>go('item',{id:b.dataset.id}));
   (async()=>{const t=ds(today()),old=(await allPhotos()).filter(p=>p.blob&&isPhoto(p)&&p.date<t),el=$('#stor');
     if(el&&old.length)el.innerHTML=`<div class="note w"><b>${old.length} full photos (${fmtMB(old.reduce((a,p)=>a+(p.size||0),0))}) from earlier days are still on this phone.</b> Open Your data, export them, copy the zip to your computer, then free up space.</div>`})();
   on('hSetup',()=>go('setup',{step:1}));on('hData',()=>go('data'));on('hPut',()=>go('putback'));on('hHow',()=>go('how'));
-  setDock(`<button class="btn" id="dNew">+ New item (Day 0 scan)</button>`);on('dNew',()=>S.settings.setupDone?go('newitem'):go('setup',{step:1}));
+  setDock(`<button class="btn" id="dNew">+ New strawberry</button>`);on('dNew',()=>S.settings.setupDone?go('newitem'):go('setup',{step:1}));
 }
 
-/* ---------- how it works (plain words for judges) ---------- */
-function vHow(){
+/* ---------- how it works (plain words, same formulas as the project plan, Section 4) ---------- */
+function vHow(){const N=viewsFor(FOOD);
   app.innerHTML=`<h1>How FreshLight decides</h1>
-  <div class="card"><b>1. Look at the whole fruit</b><p class="small">The camera looks straight down, so it only sees the top of the fruit. The fruit lies on its side and is <b>rolled a quarter turn</b> between photos, like a wheel or a pencil, so the camera sees all of it: 4 sides. (Spinning it in place would show the same top again.)</p></div>
-  <div class="card"><b>2. Measure brightness</b><p class="small">In each photo the app finds the fruit and takes its <b>Mean Gray Value (MGV)</b>, the same number ImageJ calls \"Mean gray value\": the average brightness of all its pixels, from 0 (black) to 255 (white), where each pixel's brightness = (red + green + blue) ÷ 3. It leaves out shiny glare spots and the green top.</p>
-   <p class="small"><b>UV glow</b> = fruit MGV in the UV photo ÷ highlighter MGV<br><b>White-light brightness</b> = fruit MGV in the white photo ÷ gray card MGV</p><p class="small mute">Dividing by a card that never changes makes it fair: if the light is a little weaker today, both get darker together.</p></div>
-  <div class="card"><b>3. Average the 4 sides</b><p class="small">Today's number = the 4 sides added up, divided by 4.</p></div>
-  <div class="card"><b>4. Percent change since Day 0</b><p class="small">(today − Day 0) ÷ Day 0 × 100</p></div>
-  <div class="card"><b>5. Measuring error</b><p class="small">Take the same fruit out and put it back 5 times. The numbers change a little even though the fruit did not. That is the measuring error: (biggest − smallest) ÷ average × 100.</p></div>
-  <div class="card"><b>6. FreshIndex: is the change bigger than the measuring error?</b><p class="small">For UV glow and for white-light brightness: change ÷ measuring error. FreshIndex = the average of the two.</p><p class="small">Below 1: <b>Fresh</b> (the change is smaller than the error, so we can't tell it changed). 1 or more: <b>Use soon</b> (a real change). Then, after the usual number of days (learned from the first batch): <b>Past best</b>.</p></div>
-  <div class="card"><b>7. Two ways, compared</b><p class="small">The app also works out everything using only sides 1 and 3 (half a turn apart), to test whether 4 sides really are better than 2.</p></div>
-  <div class="card"><b>8. One-scan check (age unknown)</b><p class="small">A food bank does not know how old donated fruit is, so there is no Day 0. The one-scan check takes one scan and compares the UV glow with one cut-off found in the build batch. Past the cut-off: <b>Use first</b> (likely past best within 2 days). Otherwise: <b>Can wait</b>.</p></div>
-  <p class="small mute">A freshness screen, not a food-safety test.</p>`;setDock('')}
+  <div class="card"><b>1. See the whole berry</b><p class="small">The camera looks straight down, so it only sees the top. The berry lies on its side, tip at the door mark, and is <b>rolled a quarter turn like a pencil</b> between sides, so the camera sees all of it. Now: <b>${N} sides</b>, and each side has one UV photo and one white photo = <b>${2*N} photos per scan</b>. (Spinning it in place would show the same top again.)</p></div>
+  <div class="card"><b>2. Mean Gray Value (MGV)</b><p class="small">Each pixel stores red, green and blue, each 0–255. Pixel gray = (R + G + B) ÷ 3. The <b>MGV</b> of an area is the average gray of all its pixels: the same number ImageJ calls "Mean gray value". The app leaves out shiny glare spots, the green top and the edge of the berry.</p></div>
+  <div class="card"><b>3. Two swatches = two rulers</b><p class="small"><b>UV glow</b> = berry MGV ÷ highlighter MGV (UV photo)<br><b>White-light brightness</b> = berry MGV ÷ 18% gray card MGV (white photo)</p><p class="small mute">Example: berry 96, highlighter 160 → UV glow 0.60. If the UV light is 10% weaker one day, both drop (86.4 and 144) and UV glow stays 0.60.</p></div>
+  <div class="card"><b>4. One number per scan</b><p class="small">Reading = the average of the ${N} sides.</p></div>
+  <div class="card"><b>5. Measuring error</b><p class="small">Take the same berry out and put it back 5 times. Measuring error = (biggest − smallest) ÷ average × 100. Goal: 5% or less for UV glow.</p></div>
+  <div class="card"><b>6. Weight loss</b><p class="small">(purchase weight − today's weight) ÷ purchase weight × 100, on the 0.1 g scale.</p></div>
+  <div class="card"><b>7. Past best (the answer key)</b><p class="small">The <b>earliest</b> of: a blind score of 3 or more (0–4, coded photos in random order), weight loss reaching the limit set before the experiment, or the first mold.</p></div>
+  <div class="card"><b>8. Days left from one scan: a straight line</b><p class="small">In the build batch we watch berries every day until they go bad, so for every scan we know the <b>real days left</b>. Put them on a graph: UV glow across, days left up. Draw the best-fit straight line: <b>days left = m × UV glow + c</b> (like y = mx + c). m is how steep the line is, c is where it crosses. The two numbers are frozen before the blind test.</p><p class="small">A new berry: one scan → UV glow → put it in the line → round to a whole day (0, 1, 2, 3 or 4 or more). <b>0–1: Use first · 2–3: Use soon · 4 or more: Can wait.</b></p><p class="small mute">Research mode does the same with white-light brightness and its own line, to test whether UV beats a normal photo.</p></div>
+  <div class="card"><b>9. Photo checks</b><p class="small">UV is on; no light leak (gray swatch in the UV photo as dark as at setup); highlighter below 250; gray swatch in the white photo below 250 (not washed out).</p></div>
+  <p class="small mute">Strawberries at room temperature. A freshness screen, not a food-safety test.</p>`;setDock('')}
 
 /* ---------- setup ---------- */
 const SETUP_N=6;
@@ -394,7 +412,7 @@ function stepBar(n,N){return '<div class="steps">'+Array.from({length:N},(_,i)=>
 async function vSetup(){
   const st=ctx.step||1;
   if(st===1){
-    app.innerHTML=`${stepBar(1,SETUP_N)}<h1>Choose the main camera</h1><p class="mute">Use the 1x main lens every time. Other lenses (ultra-wide, zoom) see the fruit differently.</p><div data-cam></div><label class="f" for="camSel">Camera</label><select id="camSel"><option>Looking for cameras…</option></select><div id="camNote"></div>`;
+    app.innerHTML=`${stepBar(1,SETUP_N)}<h1>Choose the main camera</h1><p class="mute">Use the 1x main lens every time. Other lenses (ultra-wide, zoom) see the berry differently.</p><div data-cam></div><label class="f" for="camSel">Camera</label><select id="camSel"><option>Looking for cameras…</option></select><div id="camNote"></div>`;
     mountCam();const ok=await startCam();const sel=$('#camSel');if(!sel)return;
     if(ok){const cs=await backCams();sel.innerHTML=cs.map((c,i)=>`<option value="${esc(c.deviceId)}" ${c.deviceId===(cam.track.getSettings().deviceId)?'selected':''}>${esc(c.label||('Camera '+(i+1)))}</option>`).join('');
       sel.onchange=async()=>{S.settings.cameraId=sel.value;save();await startCam()};
@@ -421,7 +439,7 @@ async function vSetup(){
   }
   if(st===4||st===5){
     const kind=st===4?'uv':'white',isUV=st===4,pr=S.settings.presets[kind];
-    app.innerHTML=`${stepBar(st,SETUP_N)}<h1>Lock the ${isUV?'UV':'white-light'} camera settings</h1><p class="mute">${isUV?'Put a tomato in the circle. Flip the switch to UV. Door closed.':'Flip the switch to WHITE. Door closed.'}</p><div data-cam></div>
+    app.innerHTML=`${stepBar(st,SETUP_N)}<h1>Lock the ${isUV?'UV':'white-light'} camera settings</h1><p class="mute">${isUV?'Put a strawberry in the circle. Flip the switch to UV. Door closed.':'Flip the switch to WHITE. Door closed.'}</p><div data-cam></div>
     <div class="card" id="rep">${pr?repHtml(pr.rep):'<p class="mute small">The app lets the camera adjust for 2.5 seconds, then freezes exposure, ISO, white balance and focus where the phone allows it.</p>'}</div>`;
     mountCam();
     setDock(`<button class="btn alt" id="lk">${pr?'Lock again':'Lock settings'}</button><button class="btn" id="n" ${pr||cam.mode!=='live'?'':'disabled'}>Next</button>`,true);
@@ -432,9 +450,9 @@ async function vSetup(){
     on('n',()=>go('setup',{step:st+1},false));
   }
   if(st===6){
-    S.settings.setupDone=true;S.migrated=false;save();
-    app.innerHTML=`${stepBar(6,SETUP_N)}<h1>Setup done</h1><p>Your camera, its locked settings, the fruit circle and the two swatches are saved on this phone.</p><div class="card">${['uv','white'].map(k=>S.settings.presets[k]?`<b>${k==='uv'?'UV':'White'}</b>${repHtml(S.settings.presets[k].rep)}`:'').join('')||'<p class="small mute">Photo mode: no camera settings saved.</p>'}</div>
-    <div class="note"><b>Next: the put-back test.</b> Before the real experiment, take the same fruit out and put it back 5 times. How much the numbers change when nothing really changed is your <b>measuring error</b>. A change only counts as real if it is bigger than that.</div><p class="small mute">Run setup again if you change phones or move the phone's tape mark.</p>`;
+    S.settings.setupDone=true;save();
+    app.innerHTML=`${stepBar(6,SETUP_N)}<h1>Setup done</h1><p>Your camera, its locked settings, the berry circle and the two swatches are saved on this phone.</p><div class="card">${['uv','white'].map(k=>S.settings.presets[k]?`<b>${k==='uv'?'UV':'White'}</b>${repHtml(S.settings.presets[k].rep)}`:'').join('')||'<p class="small mute">Photo mode: no camera settings saved.</p>'}</div>
+    <div class="note"><b>Next: the put-back test.</b> Before the real experiment, take the same strawberry out and put it back 5 times. How much the numbers change when nothing really changed is your <b>measuring error</b>. A change only counts as real if it is bigger than that.</div><p class="small mute">Run setup again if you change phones or move the stop blocks.</p>`;
     setDock(`<button class="btn alt" id="h">Home</button><button class="btn" id="n">Put-back test</button>`,true);on('h',()=>{stack=[];go('home',{},false)});on('n',()=>{stack=[['home',{}]];go('putback',{},false)});
   }
 }
@@ -442,27 +460,22 @@ function repHtml(r){return [['Exposure',r.exposure],['ISO',r.iso],['White balanc
 
 /* ---------- new item ---------- */
 function vNew(){
-  const food=ctx.food||'tomato',n=S.items.filter(i=>i.food===food).length+1;
-  app.innerHTML=`<h1>New item</h1><p class="mute">Today's scan becomes this item's Day 0. Keep each fruit in its own labeled container so you always rescan the same one.</p>
-  <label class="f">Food</label><div class="seg">${Object.keys(FOODS).map(k=>`<button data-f="${k}" class="${k===food?'on':''}">${FOODS[k].name}</button>`).join('')}</div>
-  ${food==='other'?'<div class="note w small">Untested food: the app will show change since Day 0, but no days-left prediction.</div>':''}
-  <label class="f" for="lbl">Label</label><input type="text" id="lbl" maxlength="8" value="${ctx.lbl||FOODS[food].code+n}">
-  <label class="f" for="pw">Weight on purchase day (g, optional)</label><input type="number" step="0.1" id="pw" value="${ctx.pw||''}" placeholder="e.g. 18.4">
-  <label class="f">Stored on</label><div class="seg">${Object.keys(STORE).map(k=>`<button data-st="${k}" class="${(ctx.store||'counter')===k?'on':''}">${STORE[k]}</button>`).join('')}</div>
-  <label class="chk" style="margin-top:12px"><span><b>One-scan check (age unknown)</b><br><span class="small mute">Scan once and sort the fruit into Use first / Can wait. No Day 0 needed. Used for the blind batch.</span></span><input type="checkbox" id="qk" style="width:26px;height:26px;flex:none;margin-left:12px" ${(ctx.quick??S.settings.photoMode==='everyday')?'checked':''}></label>`;
-  const keep=()=>{ctx.lbl=$('#lbl').value;ctx.quick=$('#qk').checked;ctx.pw=$('#pw').value};
-  app.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{keep();ctx.lbl='';ctx.food=b.dataset.f;vNew()});
-  app.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{keep();ctx.store=b.dataset.st;vNew()});
-  $('#qk').onchange=()=>{keep();vNew()};
-  setDock(`<button class="btn" id="n">${(ctx.quick??S.settings.photoMode==='everyday')?'Take the one scan':'Take Day 0 scan'}</button>`);
-  on('n',()=>{const lbl=($('#lbl').value||'').trim()||FOODS[food].code+n,q=$('#qk').checked,st=ctx.store||'counter',pw=parseFloat($('#pw').value);ctx.lbl='';ctx.quick=undefined;ctx.pw='';go('scan',{newItem:{label:lbl,food,store:st,quick:q,w0:pw>0?pw:null},step:0})});
+  const everyday=S.settings.photoMode==='everyday',n=1+Math.max(0,...S.items.map(i=>parseInt(String(i.label).replace(/\D/g,''))||0)),quick=everyday?true:(ctx.quick??false);
+  app.innerHTML=`<h1>New strawberry</h1><p class="mute">Keep each berry in its own labeled container so you always scan the same one.</p>
+  ${everyday?'<div class="note small"><b>Everyday mode:</b> one scan, then Use first or Can wait.</div>':`<label class="f">Kind of test</label><div class="seg" style="grid-template-columns:1fr 1fr"><button data-q="0" class="${quick?'':'on'}">Daily tracking<br><span class="small">build batch</span></button><button data-q="1" class="${quick?'on':''}">One-scan check<br><span class="small">blind batch</span></button></div>
+  <p class="small mute">${quick?'Scan once (age unknown). The app predicts its days left with the frozen line. Later scans (up to 4 days) give the real days left.':'Today\'s scan is Day 0. Scan, weigh and check for mold every day until it is past best.'}</p>`}
+  <label class="f" for="lbl">Label</label><input type="text" id="lbl" maxlength="8" value="${ctx.lbl||FOODS[FOOD].code+n}">
+  <label class="f" for="pw">Weight on purchase day (g, 0.1 g scale)</label><input type="number" step="0.1" id="pw" value="${ctx.pw||''}" placeholder="e.g. 18.4">`;
+  const keep=()=>{ctx.lbl=$('#lbl').value;ctx.pw=$('#pw').value};
+  app.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{keep();ctx.quick=b.dataset.q==='1';vNew()});
+  setDock(`<button class="btn" id="n">${quick?'Take the one scan':'Take Day 0 scan'}</button>`);
+  on('n',()=>{const lbl=($('#lbl').value||'').trim()||FOODS[FOOD].code+n,pw=parseFloat($('#pw').value);ctx.lbl='';ctx.quick=undefined;ctx.pw='';go('scan',{newItem:{label:lbl,food:FOOD,quick,w0:pw>0?pw:null},step:0})});
 }
 
 /* ---------- scan: place, then for each side a UV photo and a white photo ---------- */
-const placeText=food=>food==='strawberry'?'Lay it <b>on its side</b> in the middle of the circle, <b>tip pointing at the door mark</b>, green top toward the back. Don\'t try to stand it up.':food==='tomato'?'Lay it <b>on its side</b> in the middle of the circle, <b>stem pointing at the door mark</b>. (The camera sees the sides of the tomato, all the way around.)':'Put it in the middle of the circle.';
-const turnText=(food,k,N)=>{const what=food==='tomato'?'stem':'tip',like=food==='tomato'?'like rolling a wheel':'like rolling a pencil';
-  return N===2?`<b>Roll it half a turn</b>, ${like}, so the side that was on the floor is now on top. ${food==='tomato'?'Stem':'Tip'} still pointing at the door. (Spinning it in place would not help: the camera would see the same top again.)`
-   :`<b>Roll it a quarter turn</b>, ${like}, ${what} still pointing at the door. (Spinning it in place would not help: the camera would see the same top again.) Let it settle; if it rolls back or tips, nudge it once, otherwise leave it where it rests.`};
+const placeText=()=>'Lay it <b>on its side</b> in the middle of the circle, <b>tip pointing at the door mark</b>, green top toward the back. Don\'t try to stand it up.';
+const turnText=(food,k,N)=>N===2?'<b>Roll it half a turn</b>, like rolling a pencil, so the side that was on the floor is now on top. Tip still pointing at the door. (Spinning it in place would not help: the camera would see the same top again.)'
+   :'<b>Roll it a quarter turn</b>, like rolling a pencil, tip still pointing at the door. (Spinning it in place would not help: the camera would see the same top again.) Let it settle; if it rolls back, nudge it once, otherwise leave it where it rests.';
 function vScan(){
   const W=ctx.putback?S.tests.find(t=>t.id===ctx.putback):null;
   const it=ctx.id?S.items.find(i=>i.id===ctx.id):null,food=W?W.food:it?it.food:ctx.newItem.food,label=W?W.label:it?it.label:ctx.newItem.label;wake();
@@ -470,15 +483,15 @@ function vScan(){
   const sub=W?`Put-back test · round ${W.rounds.length+1}`:it?'Day '+dayDiff(it.day0,ds(today())):'Day 0';
   const head=`${stepBar(Math.min(ctx.step+1,N+1),N+1)}<p class="small mute">${esc(label)} · ${FOODS[food].name} · ${sub}</p>`;
   if(ctx.step===0){
-    app.innerHTML=`${head}<h1>Place the fruit</h1><p>Lights off. Open the door and ${placeText(food)}</p>${W?'<div class="note small">Put-back test: take the fruit all the way out of the box first, then put it back in, as you would on a normal day.</div>':''}<div data-cam></div>`;
+    app.innerHTML=`${head}<h1>Place the strawberry</h1><p>Lights off. Open the door and ${placeText(food)}</p>${W?'<div class="note small">Put-back test: take the berry all the way out of the box first, then put it back in, as you would on a normal day.</div>':''}<div data-cam></div>`;
     mountCam();if(cam.mode!=='photo'&&!cam.track)startCam();
-    setDock(`<button class="btn" id="n">Fruit is in, door closed</button>`);on('n',()=>{ctx.step=1;ctx.part=null;vScan()});return;
+    setDock(`<button class="btn" id="n">Berry is in, door closed</button>`);on('n',()=>{ctx.step=1;ctx.part=null;vScan()});return;
   }
   if(ctx.step<=N){
     const si=ctx.step,tick=ticks[si-1],cur=ctx.cur||(ctx.cur={});const first=si%2===1?'uv':'white',second=first==='uv'?'white':'uv';
     const need=!cur[first]?first:!cur[second]?second:null;
     if(need){const isUV=need==='uv';
-      app.innerHTML=`${head}<h1>Side ${si} of ${N}</h1><p class="small mute">${viewName(food,si,N)}</p><p>${isUV?'Flip the switch to <b>UV</b>.':'Flip the switch to <b>WHITE</b>.'} Don't touch the phone or the fruit while it captures.</p>${si===1&&!cur[first]?'<p class="small mute">The app alternates UV-first and white-first so you flip the switch less.</p>':''}<div data-cam></div><div id="res"></div>`;
+      app.innerHTML=`${head}<h1>Side ${si} of ${N}</h1><p class="small mute">${viewName(food,si,N)}</p><p>${isUV?'Flip the switch to <b>UV</b>.':'Flip the switch to <b>WHITE</b>.'} Don't touch the phone or the berry while it captures.</p>${si===1&&!cur[first]?'<p class="small mute">The app alternates UV-first and white-first so you flip the switch less.</p>':''}<div data-cam></div><div id="res"></div>`;
       mountCam();if(cam.mode==='live')applyPreset((S.settings.presets[need]||{}).p);
       setDock(`<button class="btn" id="cap">${cam.mode==='live'?(isUV?'Capture UV':'Capture white'):(isUV?'Take UV photo':'Take white photo')}</button>`);
       on('cap',async()=>{const b=$('#cap');b.disabled=true;let g;
@@ -493,7 +506,7 @@ function vScan(){
     const sn=sideNumbers(food,cur.uv,cur.white),ok=sn.n>=40;cur.sn=sn;
     app.innerHTML=`${head}<h1>Side ${si} measured</h1><div class="thumbs"><img src="${sn.preview}" alt="Fruit pixels used (bright) and left out (dark)"><img src="${cur.uv.thumb}" alt="UV photo"></div>
      <p class="small mute">Left: only the colored part was measured. Glare, the green top, the rim and the floor are grayed out.</p>
-     <div class="card"><div class="chk"><span>Fruit found</span><span class="${ok?'pass':'fail'}">${ok?sn.n+' points':'Not found'}</span></div><div class="chk"><span>UV glow (fruit ÷ highlighter)</span><span class="num">${f2(sn.glow,4)}</span></div><div class="chk"><span>White-light brightness (fruit ÷ gray swatch)</span><span class="num">${f2(sn.look,4)}</span></div></div>
+     <div class="card"><div class="chk"><span>Berry found</span><span class="${ok?'pass':'fail'}">${ok?sn.n+' points':'Not found'}</span></div><div class="chk"><span>UV glow (berry ÷ highlighter)</span><span class="num">${f2(sn.glow,4)}</span></div><div class="chk"><span>White-light brightness (berry ÷ gray swatch)</span><span class="num">${f2(sn.look,4)}</span></div></div>
      ${si<N?`<div class="note">${turnText(food,si+1,N)}</div>`:'<div class="note">Last side done. Lights off.</div>'}`;
     setDock(`<button class="btn alt" id="redo">Redo this side</button><button class="btn" id="n">${si<N?'Rolled it · next side':'Finish'}</button>`,true);
     on('redo',()=>{ctx.cur={};vScan()});
@@ -503,24 +516,23 @@ function vScan(){
 }
 /* Option D: after the photos, weigh the fruit (0.1 g scale) and say whether any mold is visible */
 function askWeigh(next){
-  sheet(`<h2>Weigh and check</h2><p class="mute">Put the fruit on the 0.1 g scale and type the weight. Then look for mold.</p>
-   <label class="f" for="wgt">Weight (g)</label><input type="number" step="0.1" min="0" inputmode="decimal" id="wgt" placeholder="e.g. 152.3">
-   <label class="cb" style="margin-top:10px"><input type="checkbox" id="mld"> I can see mold or fuzz (this fruit is past best; bag it and throw it away today)</label>
+  sheet(`<h2>Weigh and check</h2><p class="mute">Put the berry on the 0.1 g scale and type the weight. Then look for mold.</p>
+   <label class="f" for="wgt">Weight (g)</label><input type="number" step="0.1" min="0" inputmode="decimal" id="wgt" placeholder="e.g. 17.9">
+   <label class="f" for="rt">Room temperature (°C)</label><input type="number" step="0.1" inputmode="decimal" id="rt" value="${S.lastRoom??''}" placeholder="e.g. 21.5">
+   <label class="cb" style="margin-top:10px"><input type="checkbox" id="mld"> I can see mold or fuzz (this berry is past best; bag it and throw it away today)</label>
    <div class="grid2" style="margin-top:12px"><button class="btn alt" id="skp">Skip</button><button class="btn" id="ok">Save scan</button></div>`,(d,close)=>{
-    const done=w=>{ctx.weigh={w,mold:d.querySelector('#mld').checked};close();next()};
+    const done=w=>{const rt=parseFloat(d.querySelector('#rt').value);if(rt>0){S.lastRoom=rt}ctx.weigh={w,mold:d.querySelector('#mld').checked,room:rt>0?rt:null};close();next()};
     d.querySelector('#ok').onclick=()=>{const v=parseFloat(d.querySelector('#wgt').value);done(v>0?Math.round(v*10)/10:null)};
     d.querySelector('#skp').onclick=()=>done(null)})}
 async function finishScan(W,it,food){
   app.innerHTML='<h1>Saving…</h1>';setDock('');
   const sides=ctx.sides,glow=avg(sides.map(s=>s.sn.glow)),look=avg(sides.map(s=>s.sn.look));
   const date=ds(today()),time=new Date().toTimeString().slice(0,5);
-  const sec={greenShare:avg(sides.map(s=>{const c=s.sn.uvRGB,t=c[0]+c[1]+c[2]||1;return c[1]/t})),blueDivE:avg(sides.map(s=>s.sn.uvRGB[2]/Math.max(1,s.uv.m.E[1]))),
-    rg:avg(sides.map(s=>(s.sn.wRGB[0]/Math.max(1,s.sn.Bw[0]))/(Math.max(1,s.sn.wRGB[1])/Math.max(1,s.sn.Bw[1]))))};
   const allCk=sides.flatMap(s=>s.checks),checks=sides.map((s,i)=>'side'+(i+1)+': '+s.checks.map(([t,o])=>t+' '+(o===null?'n/a':o?'pass':'check')).join('; ')).join(' | ');
   const sideRows=sides.map((s,i)=>({tick:s.tick,view:viewName(food,i+1,sides.length),glow:s.sn.glow,look:s.sn.look,fruitUV:s.sn.fruitUV,fruitW:s.sn.fruitW,E:s.sn.E,B:s.sn.B,n:s.sn.n,uvRGB:s.sn.uvRGB,wRGB:s.sn.wRGB}));
   let item=it,prefix,day;
   if(W){prefix='PutBack_'+safe(W.label)+'_R'+(W.rounds.length+1);day=0}
-  else{if(!item){item={id:'i'+Date.now(),label:ctx.newItem.label,food,store:ctx.newItem.store||'counter',quick:!!ctx.newItem.quick,w0:ctx.newItem.w0||null,demo:false,day0:date,scans:[]};S.items.push(item)}day=dayDiff(item.day0,date);prefix='Day'+pad(day)+'_'+safe(item.label)}
+  else{if(!item){item={id:'i'+Date.now(),label:ctx.newItem.label,food,quick:!!ctx.newItem.quick,w0:ctx.newItem.w0||null,demo:false,day0:date,scans:[]};S.items.push(item)}day=dayDiff(item.day0,date);prefix='Day'+pad(day)+'_'+safe(item.label)}
   const keep=S.settings.photoMode==='research'||S.settings.keepFull||!!W,taken=new Set((await allPhotos()).map(p=>p.name.replace(/\.\w+$/,''))),names=[],recs=[],ownerId=W?'pb_'+W.id:item.id;
   sides.forEach((s,i)=>{for(const [k,kind] of [['uv','UV'],['white','W']]){if(!keep&&!(i===0&&k==='white'))continue;const g=s[k];let base=prefix+'_S'+(i+1)+'_'+kind,nm=base,j=2;while(taken.has(nm))nm=base+'_'+(j++);taken.add(nm);nm+='.'+extOf(g.blob);names.push(nm);
     const isUV=k==='uv';recs.push({id:ownerId+'|'+nm,itemId:ownerId,label:W?W.label:item.label,food,date,day,side:i+1,kind,name:nm,blob:keep?g.blob:null,size:g.blob.size,thumb:g.thumb,exported:false,
@@ -533,53 +545,53 @@ async function finishScan(W,it,food){
   const okSave=await putPhotos(recs);
   if(S.settings.photoMode==='research'){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}}
   if(W){W.rounds.push({date,time,sides:sideRows,glow,look,photos:names});save();stack=[['home',{}]];go('putback',{id:W.id,justDone:true},false);return}
-  item.scans.push({date,day,glow,look,sides:sideRows,sec,time,photos:names,checks,weight:ctx.weigh?ctx.weigh.w:null,mold:!!(ctx.weigh&&ctx.weigh.mold)});save();
+  item.scans.push({date,day,glow,look,sides:sideRows,time,photos:names,checks,weight:ctx.weigh?ctx.weigh.w:null,mold:!!(ctx.weigh&&ctx.weigh.mold),room:ctx.weigh?ctx.weigh.room:null});save();
   lastCap={itemId:item.id,sides,names,okSave,keep};
   stack=[['home',{}]];go('result',{id:item.id,checks:allCk},false)}
 
 /* ---------- result ---------- */
+function flagRows(it,e){const L=S.settings.line||{},research=S.settings.photoMode==='research';
+  const row=(kind,f)=>{const l=L[kind]||{};return `<div class="chk"><span>${kind==='uv'?'From UV glow':'From white-light brightness'}${l.m!=null?` (line: ${l.m} × ${kind==='uv'?'UV glow':'brightness'} ${l.c<0?'− '+Math.abs(l.c):'+ '+l.c})`:' (line not set)'}</span><span class="${f?(f.k==='first'?'fail':f.k==='soon'?'na':'pass'):'na'}">${f?dlTxt(f.d)+' · '+f.name:'—'}</span></div>`};
+  return row('uv',e.uvF)+(research?row('white',e.wF):'')}
 function vResult(){
-  const it=S.items.find(i=>i.id===ctx.id);if(!it)return go('home',{},false);const e=evalItem(it),l=e.last;
-  const pct=clamp(l.fs/3,0,1)*100,col={fresh:'var(--ok)',soon:'var(--warn)',past:'var(--bad)'}[e.status]||'var(--acc2)';
-  const allOk=(ctx.checks||[]).every(c=>c[1]!==false);
-  app.innerHTML=`<p class="small mute">${esc(it.label)} · ${FOODS[it.food].name} · ${STORE[it.store||'counter']} · ${it.quick?'one-scan check':'Day '+l.day}</p>
+  const it=S.items.find(i=>i.id===ctx.id);if(!it)return go('home',{},false);const e=evalItem(it),l=e.last,research=S.settings.photoMode==='research';
+  const allOk=(ctx.checks||[]).every(c=>c[1]!==false),wl=weightLoss(it,l),lim=(S.settings.wlimit||{})[FOOD];
+  app.innerHTML=`<p class="small mute">${esc(it.label)} · Strawberry · ${it.quick?'one-scan check':'daily tracking · Day '+l.day}</p>
   <div class="big ${e.status}"><div><b>${e.label.toUpperCase()}</b><span>${e.detail}</span></div></div>
-  ${it.quick?`<div class="card"><b>One-scan check (no Day 0)</b><div class="chk"><span>UV glow (average of ${l.sides.length||'the'} sides)</span><span class="num">${l.glow.toFixed(4)}</span></div><div class="chk"><span>White-light brightness</span><span class="num">${l.look.toFixed(4)}</span></div>${(()=>{const t=(S.settings.tri||{})[it.food]||{};return t.cut>0?`<p class="small">Cut-off from the build batch: ${t.cut} (flag when UV glow is ${t.dir==='down'?'lower':'higher'}).</p>`:'<p class="small" style="color:var(--bad)">Cut-off not set yet (Your data → Method settings). The numbers are saved, so the fruit can be sorted later.</p>'})()}</div>`:''}
-  ${it.scans.length>1&&!it.quick?`<div class="card"><div class="row"><b class="grow">FreshIndex</b><span class="num" style="font-size:24px">${l.fs.toFixed(2)}</span></div><div class="meter"><i style="width:${pct}%;background:${col}"></i><s style="left:33.3%"></s></div><div class="row small mute"><span class="grow">0 = no change</span><span>1 = real change</span><span class="grow" style="text-align:right">3</span></div></div>
-  <div class="card"><b>Why: is the change bigger than the measuring error?</b>
-   <div class="chk"><span>UV glow change</span><span class="num">${l.dG>=0?'+':''}${l.dG.toFixed(1)}%</span></div><p class="small mute" style="margin:0 0 6px">÷ UV measuring error ${e.W.glow}% = ${l.wG.toFixed(2)} times bigger</p>
-   <div class="chk"><span>White-light brightness change</span><span class="num">${l.dL>=0?'+':''}${l.dL.toFixed(1)}%</span></div><p class="small mute" style="margin:0 0 6px">÷ white-light measuring error ${e.W.look}% = ${l.wL.toFixed(2)} times bigger</p>
-   <p class="small">FreshIndex = average of the two = (${l.wG.toFixed(2)} + ${l.wL.toFixed(2)}) ÷ 2 = ${l.fs.toFixed(2)}${e.L!=null?`. Days left uses a lead time of ${e.L} days after the first real change.`:'.'}</p></div>
-  ${l.fs2!=null?`<div class="card"><b>Compare the two methods</b><div class="chk"><span>4 sides (quarter turns)</span><span class="num">${l.fs.toFixed(2)}</span></div><div class="chk"><span>2 sides (1 and 3, half a turn apart)</span><span class="num">${l.fs2.toFixed(2)}</span></div><p class="small mute">${e.W2set?'Each uses its own measuring error from the put-back test.':'The 2-side number uses the 4-side measuring error until the put-back test is done.'}</p></div>`:''}`:it.quick?'':`<div class="card"><p>Day 0 numbers saved (average of ${l.sides.length||'the'} sides):</p><div class="chk"><span>UV glow</span><span class="num">${l.glow.toFixed(4)}</span></div><div class="chk"><span>White-light brightness</span><span class="num">${l.look.toFixed(4)}</span></div></div>`}
+  <div class="card"><b>This scan (average of ${l.sides&&l.sides.length||'the'} sides)</b><div class="chk"><span>UV glow</span><span class="num">${l.glow.toFixed(4)}</span></div><div class="chk"><span>White-light brightness</span><span class="num">${l.look.toFixed(4)}</span></div>
+   ${l.weight>0?`<div class="chk"><span>Weight</span><span class="num">${l.weight} g</span></div>`:''}${wl!=null?`<div class="chk"><span>Weight loss since purchase</span><span class="num">${wl.toFixed(1)}%${lim>0?' (limit '+lim+'%)':''}</span></div>`:''}${l.mold?'<div class="chk"><span>Mold</span><span class="fail">Yes: past best</span></div>':''}</div>
+  ${it.quick?`<div class="card"><b>Predicted days left</b>${flagRows(it,e)}${(S.settings.line.uv||{}).m!=null?'':'<p class="small" style="color:var(--bad)">Line not set yet (Your data → Method settings). The numbers are saved, so the berry can be predicted later.</p>'}${research?'<p class="small mute">Keep weighing and checking this berry every day for up to 4 days, until it goes bad: that gives its real days left.</p>':''}</div>`:''}
   ${l.sides&&l.sides.length?`<div class="card"><b>Each side</b><table><thead><tr><th>Side</th><th>UV glow</th><th>White light</th></tr></thead><tbody>${l.sides.map((s,i)=>`<tr><td>${i+1}${s.view?' · '+esc(s.view):''}</td><td class="num">${s.glow.toFixed(4)}</td><td class="num">${s.look.toFixed(4)}</td></tr>`).join('')}<tr><td><b>Average</b></td><td class="num">${l.glow.toFixed(4)}</td><td class="num">${l.look.toFixed(4)}</td></tr></tbody></table></div>`:''}
-  ${(()=>{const c=lastCap&&lastCap.itemId===it.id?lastCap:null;if(!c)return'';return `<div class="card"><b>Photos</b><div class="thumbs" style="margin-top:8px">${c.sides.map(s=>`<img src="${s.sn.preview}" alt="Measured fruit area">`).join('')}</div>
-   ${!c.okSave?'<p class="small" style="color:var(--bad)">Photos could not be saved in this browser.</p>':S.settings.photoMode==='research'?`<p class="small mute">${c.names.length} photos saved in the app (${esc(c.names[0])} …). Export them from Your data at the end of the day.</p>`:`<p class="small mute">${c.keep?'Full photos are kept in the app.':'Only small previews are kept; open History to save a photo.'}</p>`}</div>`})()}
+  ${(()=>{const c=lastCap&&lastCap.itemId===it.id?lastCap:null;if(!c)return'';return `<div class="card"><b>Photos</b><div class="thumbs" style="margin-top:8px">${c.sides.map(s=>`<img src="${s.sn.preview}" alt="Measured berry area">`).join('')}</div>
+   ${!c.okSave?'<p class="small" style="color:var(--bad)">Photos could not be saved in this browser.</p>':research?`<p class="small mute">${c.names.length} photos saved in the app (${esc(c.names[0])} …) plus one scoring sheet. Export them from Your data at the end of the day.</p>`:`<p class="small mute">${c.keep?'Full photos are kept in the app.':'Only the numbers and one small preview are kept.'}</p>`}</div>`})()}
   <div class="card"><div class="chk"><span>Photo checks</span><span class="${allOk?'pass':'fail'}">${allOk?'All passed':'Some failed'}</span></div></div>
-  <p class="small mute">${it.food==='other'?'Untested food: change only, no prediction.':'Being tested on red-ripe tomatoes (counter) and strawberries (counter and fridge).'} A freshness screen, not a food-safety test.${it.demo?' This item uses example data.':''}</p>`;
+  <p class="small mute">Strawberries at room temperature. A freshness screen, not a food-safety test.${it.demo?' This item uses example data.':''}</p>`;
   setDock(`<button class="btn alt" id="h">History</button><button class="btn" id="d">Done</button>`,true);
   on('h',()=>go('item',{id:it.id}));on('d',()=>{stack=[];go('home',{},false)});
 }
 
 /* ---------- item history ---------- */
 function vItem(){
-  const it=S.items.find(i=>i.id===ctx.id);if(!it)return go('home',{},false);const e=evalItem(it);
-  app.innerHTML=`<h1>${esc(it.label)} · ${FOODS[it.food].name}${it.demo?'<span class="demo">Example</span>':''}</h1><p class="mute">Day 0 was ${nice(it.day0)} · ${it.scans.length} scan${it.scans.length>1?'s':''} · <span class="st ${e.status}">${e.label}</span></p>
-  <div class="card"><b>FreshIndex by day</b><div class="fig" id="fig"><svg role="img" aria-label="FreshIndex by day"></svg></div></div>
-  <div class="card"><table><thead><tr><th>Day</th><th>UV change</th><th>White change</th><th>FreshIndex</th><th>2 sides</th></tr></thead><tbody>${it.scans.map(s=>`<tr><td>${s.day} · ${nice(s.date)}${s.old?' *':''}</td><td class="num">${s.dG.toFixed(1)}%</td><td class="num">${s.dL.toFixed(1)}%</td><td class="num">${s.fs.toFixed(2)}</td><td class="num">${s.fs2!=null?s.fs2.toFixed(2):'—'}</td></tr>`).join('')}</tbody></table>${it.scans.some(s=>s.old)?'<p class="small mute">* measured with the old box and method</p>':''}</div>
-  ${e.det!=null?`<div class="card"><div class="chk"><span>First real change</span><b>Day ${e.det}</b></div>${e.L!=null?`<div class="chk"><span>Predicted past best</span><b>Day ${e.det+e.L}</b></div>`:''}</div>`:''}
+  const it=S.items.find(i=>i.id===ctx.id);if(!it)return go('home',{},false);const e=evalItem(it),pb=e.pb,uc=null;
+  app.innerHTML=`<h1>${esc(it.label)} · Strawberry${it.demo?'<span class="demo">Example</span>':''}</h1><p class="mute">${it.quick?'One-scan check':'Daily tracking'} · first scan ${nice(it.day0)} · ${it.scans.length} scan${it.scans.length>1?'s':''} · <span class="st ${e.status}">${e.label}</span></p>
+  <div class="card"><b>UV glow by day</b><div class="fig" id="fig"><svg role="img" aria-label="UV glow by day"></svg></div></div>
+  <div class="card"><table><thead><tr><th>Day</th><th>°C</th><th>UV glow</th><th>White</th><th>Weight</th><th>Loss</th><th>Mold</th></tr></thead><tbody>${it.scans.map(s=>{const wl=weightLoss(it,s);return `<tr><td>${s.day} · ${nice(s.date)}${s.old?' *':''}</td><td class="num">${s.room??'—'}</td><td class="num">${s.glow.toFixed(4)}</td><td class="num">${s.look.toFixed(4)}</td><td class="num">${s.weight>0?s.weight:'—'}</td><td class="num">${wl!=null?wl.toFixed(1)+'%':'—'}</td><td>${s.mold?'Yes':''}</td></tr>`}).join('')}</tbody></table>${it.scans.some(s=>s.old)?'<p class="small mute">* measured with an old box and method</p>':''}</div>
+  <div class="card"><b>Past best (earliest of 3 signs)</b><div class="chk"><span>Blind score 3 or more</span><span class="num">${pb.byScore!=null?'Day '+pb.byScore:'—'}</span></div><div class="chk"><span>Weight loss reached ${pb.lim>0?pb.lim+'%':'the limit (not set yet)'}</span><span class="num">${pb.byWeight!=null?'Day '+pb.byWeight:'—'}</span></div><div class="chk"><span>First mold</span><span class="num">${pb.byMold!=null?'Day '+pb.byMold:'—'}</span></div><div class="chk"><span><b>Past best</b></span><b>${pb.day!=null?'Day '+pb.day:'not yet'}</b></div>
+   ${it.quick?`<div class="chk"><span>Real days left after the one scan</span><b>${(()=>{const r=realLeft(it);return r==null?'wait':dlTxt(r)})()}</b></div>`:''}</div>
+  ${it.quick?`<div class="card"><b>Predicted days left (first scan)</b>${flagRows(it,e)}${(()=>{const r=realLeft(it);if(r==null||!e.uvF)return'';return `<p class="small">Miss: UV ${Math.abs(e.uvF.d-r)} day${Math.abs(e.uvF.d-r)===1?'':'s'}${e.wF&&S.settings.photoMode==='research'?' · white light '+Math.abs(e.wF.d-r)+' day'+(Math.abs(e.wF.d-r)===1?'':'s'):''}</p>`})()}</div>`:''}
   <div class="card"><b>Photos</b><div id="ph" class="small mute" style="margin-top:6px">Loading…</div></div>
-  <button class="btn danger" id="del" style="margin-top:8px">Delete this item</button>`;
+  <button class="btn danger" id="del" style="margin-top:8px">Delete this berry</button>`;
   (async()=>{const ph=(await allPhotos()).filter(p=>p.itemId===it.id&&isPhoto(p)).sort((a,b)=>a.name<b.name?-1:1),el=$('#ph');if(!el)return;
-    if(!ph.length){el.textContent=it.demo?'Example items have no photos.':'No photos saved for this item.';return}
+    if(!ph.length){el.textContent=it.demo?'Example items have no photos.':'No photos saved for this berry.';return}
     const by={};ph.forEach(p=>{const k=p.date+'|'+p.day;(by[k]=by[k]||[]).push(p)});el.className='';
     el.innerHTML=Object.keys(by).sort().map(d=>{const g=by[d];return `<div style="margin:10px 0"><div class="small mute">Day ${g[0].day} · ${nice(g[0].date)}${g[0].meta&&g[0].meta.time?' · '+g[0].meta.time:''} · ${g.length} photos</div><div class="thumbs t4" style="margin-top:4px">${g.map(p=>`<button class="tb" data-id="${esc(p.id)}" aria-label="Open ${esc(p.name)}"><img src="${p.thumb}" alt=""><span>${p.side?'S'+p.side+' ':''}${p.kind==='UV'?'UV':'White'}${p.blob?'':' · preview'}</span></button>`).join('')}</div></div>`}).join('');
     el.querySelectorAll('.tb').forEach(b=>b.onclick=()=>{const p=ph.find(x=>x.id===b.dataset.id),url=p.blob?URL.createObjectURL(p.blob):p.thumb;
       sheet(`<h2>${esc(p.name)}</h2><img src="${url}" alt="${esc(p.name)}" style="width:100%;border-radius:12px"><p class="small mute">${p.blob?fmtMB(p.size)+' · '+(p.exported?'exported':'not exported yet'):'Preview only: the full photo was not kept'}</p>${p.blob?'<button class="btn" id="sv">Save this photo</button>':''}<p class="small" id="svm"></p><button class="btn alt" id="cl" style="margin-top:8px">Close</button>`,
         (d,close)=>{const s=d.querySelector('#sv');if(s)s.onclick=async()=>{const r=await saveFile(p.blob,p.name);d.querySelector('#svm').textContent=r==='downloaded'?'Saved to Downloads.':r==='shared'?'Shared.':r==='cancelled'?'':'Saving is blocked here; it works in the installed app.'};d.querySelector('#cl').onclick=close})})})();
-  const svg=$('#fig svg'),draw=()=>{const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;const p=[34,12,24,10],mx=Math.max(1.6,...it.scans.map(s=>s.fs))*1.1,maxD=Math.max(1,...it.scans.map(s=>s.day));
-    const X=d=>p[0]+(W-p[0]-p[1])*d/maxD,Y=v=>H-p[2]-(H-p[2]-p[3])*v/mx;
-    svg.innerHTML=`<line x1="${p[0]}" x2="${W-p[1]}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><line x1="${p[0]}" x2="${W-p[1]}" y1="${Y(1)}" y2="${Y(1)}" stroke="var(--warn)" stroke-dasharray="5 4"/><text x="${p[0]+4}" y="${Y(1)-6}" fill="var(--warn)" font-size="11">1 = as big as the measuring error</text><text x="${p[0]-6}" y="${Y(0)+4}" text-anchor="end" font-size="11" fill="var(--mute)">0</text><text x="${p[0]-6}" y="${Y(1)+4}" text-anchor="end" font-size="11" fill="var(--mute)">1</text>
-    <polyline fill="none" stroke="var(--acc2)" stroke-width="2.5" stroke-linejoin="round" points="${it.scans.map(s=>X(s.day)+','+Y(s.fs)).join(' ')}"/>${it.scans.map(s=>`<circle cx="${X(s.day)}" cy="${Y(s.fs)}" r="4.5" fill="${s.fs>=1?'var(--warn)':'var(--acc2)'}"/>`).join('')}
+  const svg=$('#fig svg'),draw=()=>{const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;const p=[44,12,24,10],vals=it.scans.map(s=>s.glow).concat(uc>0?[uc]:[]),lo=Math.min(...vals)*.95,hi=Math.max(...vals)*1.05||1,maxD=Math.max(1,...it.scans.map(s=>s.day));
+    const X=d=>p[0]+(W-p[0]-p[1])*d/maxD,Y=v=>H-p[2]-(H-p[2]-p[3])*(v-lo)/Math.max(1e-9,hi-lo);
+    svg.innerHTML=`<line x1="${p[0]}" x2="${W-p[1]}" y1="${H-p[2]}" y2="${H-p[2]}" stroke="var(--line)"/>${uc>0?`<line x1="${p[0]}" x2="${W-p[1]}" y1="${Y(uc)}" y2="${Y(uc)}" stroke="var(--warn)" stroke-dasharray="5 4"/><text x="${p[0]+4}" y="${Y(uc)-6}" fill="var(--warn)" font-size="11">UV cut-off ${uc}</text>`:''}<text x="${p[0]-6}" y="${Y(hi)+10}" text-anchor="end" font-size="11" fill="var(--mute)">${hi.toFixed(3)}</text><text x="${p[0]-6}" y="${H-p[2]}" text-anchor="end" font-size="11" fill="var(--mute)">${lo.toFixed(3)}</text>
+    <polyline fill="none" stroke="var(--acc2)" stroke-width="2.5" stroke-linejoin="round" points="${it.scans.map(s=>X(s.day)+','+Y(s.glow)).join(' ')}"/>${it.scans.map(s=>`<circle cx="${X(s.day)}" cy="${Y(s.glow)}" r="4.5" fill="${s.mold||(pb.day!=null&&s.day>=pb.day)?'var(--bad)':'var(--acc2)'}"/>`).join('')}
     ${it.scans.filter((s,i,a)=>W>420||i%Math.ceil(a.length/6)===0||i===a.length-1).map(s=>`<text x="${X(s.day)}" y="${H-6}" text-anchor="middle" font-size="11" fill="var(--mute)">D${s.day}</text>`).join('')}`};
   new ResizeObserver(draw).observe(svg);draw();
   on('del',()=>sheet(`<h2>Delete ${esc(it.label)}?</h2><p class="mute">Its history and photos will be removed from this phone. Export them first if you need them.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Delete</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;d.querySelector('#yes').onclick=async()=>{const ids=(await allPhotos()).filter(p=>p.itemId===it.id).map(p=>p.id);await delPhotos(ids);S.items=S.items.filter(i=>i!==it);save();close();stack=[];go('home',{},false)}}));
@@ -596,60 +608,58 @@ function errorOf(t){const R=t.rounds;
 function vPutBack(){
   const t=ctx.id?S.tests.find(x=>x.id===ctx.id):null;
   if(!t){
-    const food=ctx.food||'tomato';
-    app.innerHTML=`<h1>Put-back test</h1><p class="mute">Finds your <b>measuring error</b>: how much the numbers change when nothing has really changed. Take the same fruit all the way out and put it back in, 5 times, with a full 4-side scan each time. Do it on one day, with one fresh fruit of each kind.</p>
+    const food=FOOD;
+    app.innerHTML=`<h1>Put-back test</h1><p class="mute">Finds your <b>measuring error</b>: how much the numbers change when nothing has really changed. Take the same strawberry all the way out and put it back in, 5 times, with a full 4-side scan each time (8 photos). Do it on one day, with one fresh berry. It also shows whether 2 sides are as good as 4.</p>
     ${S.tests.length?`<h2>Earlier tests</h2>${S.tests.map(x=>`<button class="item" data-t="${x.id}"><span class="av">${esc(x.label.slice(0,3))}</span><span class="grow"><b>${FOODS[x.food].name}</b><br><span class="small mute">${nice(x.date)} · ${x.rounds.length} of 5 rounds</span></span></button>`).join('')}`:''}
-    <h2>New test</h2><label class="f">Food</label><div class="seg">${['tomato','strawberry'].map(k=>`<button data-f="${k}" class="${k===food?'on':''}">${FOODS[k].name}</button>`).join('')}</div>
+    <h2>New test</h2>
     <label class="f" for="wl">Label</label><input type="text" id="wl" maxlength="8" value="P${FOODS[food].code}${S.tests.filter(x=>x.food===food).length+1}">
 `;
-    app.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{ctx.food=b.dataset.f;vPutBack()});
     app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>go('putback',{id:b.dataset.t}));
     setDock(`<button class="btn" id="st">Start round 1</button>`);
     on('st',()=>{if(!S.settings.setupDone)return go('setup',{step:1});const x={id:'w'+Date.now(),food,label:($('#wl').value||'').trim()||'P1',date:ds(today()),rounds:[]};S.tests.push(x);save();go('scan',{putback:x.id,step:0})});return}
   const w=errorOf(t),n=t.rounds.length;
   app.innerHTML=`<h1>Put-back test · ${esc(t.label)}</h1><p class="mute">${FOODS[t.food].name} · ${nice(t.date)} · ${n} of 5 rounds</p>
-  ${ctx.justDone&&n<5?`<div class="note">Round ${n} saved. Take the fruit <b>all the way out</b>, then start round ${n+1}.</div>`:''}
+  ${ctx.justDone&&n<5?`<div class="note">Round ${n} saved. Take the berry <b>all the way out</b>, then start round ${n+1}.</div>`:''}
   <div class="card"><b>Each round (average of the sides)</b><table><thead><tr><th>Round</th><th>UV glow</th><th>White light</th></tr></thead><tbody>${t.rounds.map((r,i)=>`<tr><td>${i+1} · ${r.time}</td><td class="num">${r.glow.toFixed(4)}</td><td class="num">${r.look.toFixed(4)}</td></tr>`).join('')||'<tr><td colspan="3" class="mute">No rounds yet</td></tr>'}</tbody></table></div>
-  ${n>=3?`<div class="card"><b>Measuring error = (biggest − smallest) ÷ average × 100</b><table><thead><tr><th>Using</th><th>UV error</th><th>White error</th></tr></thead><tbody>${VIEW_OPTS[t.food].map(k=>w[k]?`<tr><td>${k===1?'Side 1 only':k===2?'2 sides, half a turn apart (1 and 3)':'All 4 sides (quarter turns)'}</td><td class="num">${w[k].glow.toFixed(1)}%</td><td class="num">${w[k].look.toFixed(1)}%</td></tr>`:'').join('')}</tbody></table>
-   <p class="small mute">Smaller is better. Any error below 0.5% is counted as 0.5%, so one lucky test can't make the method look better than it is. If 4 sides give a smaller error than 2, looking at more of the fruit is proven to help. If 2 sides are about as good, they save time. Decide before the real experiment and write it down.</p>
+  ${n>=3?`<div class="card"><b>Measuring error = (biggest − smallest) ÷ average × 100</b><table><thead><tr><th>Using</th><th>UV error</th><th>White error</th></tr></thead><tbody>${VIEW_OPTS[t.food].map(k=>w[k]?`<tr><td>${k===2?'2 sides, half a turn apart (1 and 3)':'All 4 sides (quarter turns)'}</td><td class="num">${w[k].glow.toFixed(1)}%</td><td class="num">${w[k].look.toFixed(1)}%</td></tr>`:'').join('')}</tbody></table>
+   <p class="small mute">Smaller is better. Any error below 0.5% is counted as 0.5%, so one lucky test can't make the method look better than it is. Goal: UV error 5% or less. Use the fewest sides that meet it (2 sides = 4 photos per scan, 4 sides = 8). Decide before the real experiment and write it down.</p>
    ${n<5?'<p class="small" style="color:var(--warn)">Finish all 5 rounds before using these numbers.</p>':''}
    ${n>=5?`<label class="f">Use for ${FOODS[t.food].name}</label><div class="seg">${VIEW_OPTS[t.food].filter(k=>w[k]).map(k=>`<button data-use="${k}">${k} side${k>1?'s':''}</button>`).join('')}</div>`:''}</div>`:'<p class="small mute">Measuring errors appear after 3 rounds; 5 are needed.</p>'}
   ${S.settings.errSource[t.food]?`<p class="small mute">Now using: ${esc(S.settings.errSource[t.food])}</p>`:''}`;
-  app.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{const k=+b.dataset.use,v=w[k];if(n<5)return;S.settings.err[t.food]={glow:Math.max(.5,+v.glow.toFixed(1)),look:Math.max(.5,+v.look.toFixed(1))};S.settings.errBy=S.settings.errBy||{};S.settings.errBy[t.food]={};[1,2,4].forEach(q=>{if(w[q])S.settings.errBy[t.food][q]={glow:+w[q].glow.toFixed(1),look:+w[q].look.toFixed(1)}});S.settings.views[t.food]=k;S.settings.errSource[t.food]=`${t.label}, ${n} rounds, ${k} side${k>1?'s':''} (${nice(t.date)})`;save();vPutBack()});
+  app.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{const k=+b.dataset.use,v=w[k];if(n<5)return;S.settings.err[t.food]={glow:Math.max(.5,+v.glow.toFixed(1)),look:Math.max(.5,+v.look.toFixed(1))};S.settings.errBy=S.settings.errBy||{};S.settings.errBy[t.food]={};[2,4].forEach(q=>{if(w[q])S.settings.errBy[t.food][q]={glow:+w[q].glow.toFixed(1),look:+w[q].look.toFixed(1)}});S.settings.views[t.food]=k;S.settings.errSource[t.food]=`${t.label}, ${n} rounds, ${k} side${k>1?'s':''} (${nice(t.date)})`;save();vPutBack()});
   setDock(n<5?`<button class="btn" id="nx">Start round ${n+1}</button>`:`<button class="btn" id="hm">Done</button>`);
   on('nx',()=>go('scan',{putback:t.id,step:0}));on('hm',()=>{stack=[];go('home',{},false)});
 }
 
 /* ---------- data ---------- */
-function csv(){const r=[['label','food','example','date','day','sides','uv_glow','white_brightness','uv_glow_change_pct','white_change_pct','freshindex','uv_glow_s1','uv_glow_s2','uv_glow_s3','uv_glow_s4','white_s1','white_s2','white_s3','white_s4','uv_glow_2sides_s1s3','white_2sides_s1s3','freshindex_2sides','sec_tomato_green_share','sec_strawberry_blue_div_highlighter','sec_red_div_green','fruit_uv_R','fruit_uv_G','fruit_uv_B','fruit_white_R','fruit_white_G','fruit_white_B','weight_g','weight_loss_pct','mold','storage','one_scan','one_scan_group','time','photos','checks']];
-  S.items.forEach(it=>{evalItem(it);it.scans.forEach(s=>{const sd=s.sides||[],g=i=>sd[i]?sd[i].glow.toFixed(5):'',l=i=>sd[i]?sd[i].look.toFixed(5):'',sc=s.sec||{};
-    r.push([cell(it.label),it.food,it.demo?1:0,s.date,s.day,sd.length,s.glow.toFixed(5),s.look.toFixed(5),s.dG.toFixed(2),s.dL.toFixed(2),s.fs.toFixed(3),g(0),g(1),g(2),g(3),l(0),l(1),l(2),l(3),sd.length>=3?((sd[0].glow+sd[2].glow)/2).toFixed(5):'',sd.length>=3?((sd[0].look+sd[2].look)/2).toFixed(5):'',s.fs2!=null?s.fs2.toFixed(3):'',sc.greenShare!=null?sc.greenShare.toFixed(5):'',sc.blueDivE!=null?sc.blueDivE.toFixed(5):'',sc.rg!=null?sc.rg.toFixed(5):'',...[0,1,2].map(j=>{const v=sd.filter(x=>x.uvRGB).map(x=>x.uvRGB[j]);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(2):''}),...[0,1,2].map(j=>{const v=sd.filter(x=>x.wRGB).map(x=>x.wRGB[j]);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(2):''}),s.weight??'',(()=>{const wl=weightLoss(it,s);return wl==null?'':wl.toFixed(2)})(),s.mold?1:0,it.store||'counter',it.quick?1:0,it.quick?((triage(it.food,s.glow)||{}).name||''):'',cell(s.time||''),cell((s.photos||[]).join(' ')),cell(s.checks||'')])})});return r.map(x=>x.join(',')).join('\n')}
+const dl1=p=>p?(p.d>=4?'4+':String(p.d)):'';
+function csv(){const r=[['label','food','example','date','day','sides','uv_glow','white_brightness','uv_glow_s1','uv_glow_s2','uv_glow_s3','uv_glow_s4','white_s1','white_s2','white_s3','white_s4','fruit_uv_R','fruit_uv_G','fruit_uv_B','fruit_white_R','fruit_white_G','fruit_white_B','weight_g','weight_loss_pct','mold','room_c','one_scan','uv_days_left_pred','white_days_left_pred','time','photos','checks']];
+  S.items.forEach(it=>{it.scans.forEach((s,si)=>{const sd=s.sides||[],g=i=>sd[i]?sd[i].glow.toFixed(5):'',l=i=>sd[i]?sd[i].look.toFixed(5):'',q=it.quick&&si===0;
+    const rgb=(key,j)=>{const v=sd.filter(x=>x[key]).map(x=>x[key][j]);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(2):''};
+    r.push([cell(it.label),it.food,it.demo?1:0,s.date,s.day,sd.length,s.glow.toFixed(5),s.look.toFixed(5),g(0),g(1),g(2),g(3),l(0),l(1),l(2),l(3),rgb('uvRGB',0),rgb('uvRGB',1),rgb('uvRGB',2),rgb('wRGB',0),rgb('wRGB',1),rgb('wRGB',2),s.weight??'',(()=>{const wl=weightLoss(it,s);return wl==null?'':wl.toFixed(2)})(),s.mold?1:0,s.room??'',it.quick?1:0,q?dl1(predict('uv',s.glow)):'',q?dl1(predict('white',s.look)):'',cell(s.time||''),cell((s.photos||[]).join(' ')),cell(s.checks||'')])})});return r.map(x=>x.join(',')).join('\n')}
 /* Past best (Option D) = the EARLIEST of: blind self-score of 3 or more, weight loss reaching the limit, first mold */
-/* One-scan sort (no Day 0): UV glow compared with ONE cut-off from the build batch. Past the cut-off = Use first (likely past best within 2 days). */
-function triage(food,g){const t=((S.settings.tri||{})[food])||{},c=t.cut;if(!(c>0)||g==null)return null;const up=t.dir!=='down',flag=up?g>=c:g<=c;
-  return flag?{k:'soon',name:'Use first',why:'UV glow is past the cut-off: likely past best within 2 days'}:{k:'fresh',name:'Can wait',why:'UV glow has not reached the cut-off'}}
-const STORE={counter:'Counter',fridge:'Fridge'};
+function realLeft(it){const pb=pastBest(it),last=it.scans.length?it.scans[it.scans.length-1].day:0;if(pb.day!=null)return Math.min(4,pb.day);return last>=4?4:null}
 function weightLoss(it,s){const w0=it.w0||(it.scans.find(x=>x.weight>0)||{}).weight;return w0&&s.weight>0?(w0-s.weight)/w0*100:null}
 function pastBest(it){const lim=(S.settings.wlimit||{})[it.food],B=S.blind||{scores:{},meta:{}};let byScore=null,byWeight=null,byMold=null;
   it.scans.forEach(s=>{if(byMold==null&&s.mold)byMold=s.day;const wl=weightLoss(it,s);if(byWeight==null&&lim>0&&wl!=null&&wl>=lim)byWeight=s.day});
   Object.entries(B.scores||{}).forEach(([id,v])=>{const m=(B.meta||{})[id];if(m&&m.itemId===it.id&&v.a>=3&&(byScore==null||m.day<byScore))byScore=m.day});
   const c=[[byScore,'blind score'],[byWeight,'weight loss'],[byMold,'mold']].filter(x=>x[0]!=null),d=c.length?Math.min(...c.map(x=>x[0])):null;
   return {byScore,byWeight,byMold,lim,day:d,by:c.filter(x=>x[0]===d).map(x=>x[1]).join(' + ')}}
-function pastBestCsv(){const r=[['label','food','past_best_day','triggered_by','day_blind_score_3','day_weight_limit','day_mold','weight_limit_pct','sheets_scored','one_scan','one_scan_flag','past_best_within_2_days']];
+function pastBestCsv(){const r=[['label','food','past_best_day','triggered_by','day_blind_score_3','day_weight_limit','day_mold','weight_limit_pct','sheets_scored','one_scan','uv_days_left_pred','white_days_left_pred','real_days_left','uv_miss_days','white_miss_days','weight_loss_at_score3_or_mold']];
   S.items.filter(i=>!i.demo).forEach(it=>{const b=pastBest(it),n=Object.keys((S.blind||{}).scores||{}).filter(id=>((S.blind.meta||{})[id]||{}).itemId===it.id).length;
-    const lastDay=it.scans.length?it.scans[it.scans.length-1].day:0,w2=b.day!=null&&b.day<=2?1:(lastDay>=2?0:'');r.push([cell(it.label),it.food,b.day??'',cell(b.by),b.byScore??'',b.byWeight??'',b.byMold??'',b.lim??'',n,it.quick?1:0,it.quick?((triage(it.food,(it.scans[0]||{}).glow)||{}).name||''):'',w2])});return r.map(x=>x.join(',')).join('\n')}
+    const pu=it.quick?predict('uv',(it.scans[0]||{}).glow):null,pw=it.quick?predict('white',(it.scans[0]||{}).look):null,rl=it.quick?realLeft(it):null;r.push([cell(it.label),it.food,b.day??'',cell(b.by),b.byScore??'',b.byWeight??'',b.byMold??'',b.lim??'',n,it.quick?1:0,dl1(pu),dl1(pw),rl==null?'':(rl>=4?'4+':rl),pu&&rl!=null?Math.abs(pu.d-rl):'',pw&&rl!=null?Math.abs(pw.d-rl):'',(()=>{const ds=[b.byScore,b.byMold].filter(x=>x!=null);if(!ds.length)return'';const d=Math.min(...ds),sc=it.scans.find(x=>x.day===d);const wl=sc?weightLoss(it,sc):null;return wl==null?'':wl.toFixed(2)})()])});return r.map(x=>x.join(',')).join('\n')}
 function blindCsv(){const B=S.blind||{scores:{},meta:{},codes:{}},r=[['code','label','food','day','score','re_score']];
   Object.entries(B.scores||{}).forEach(([id,v])=>{const m=B.meta[id]||{},it=S.items.find(i=>i.id===m.itemId)||{};r.push([B.codes[id]||'',cell(it.label||''),m.food||'',m.day??'',v.a,v.b??''])});return r.map(x=>x.join(',')).join('\n')}
 function putBackCsv(){const r=[['test','food','date','round','time','side','side_name','uv_glow','white_brightness','fruit_mgv_uv','fruit_mgv_white','highlighter_mgv','gray_card_mgv','fruit_points']];
   S.tests.forEach(t=>t.rounds.forEach((rd,i)=>rd.sides.forEach((s,j)=>r.push([cell(t.label),t.food,t.date,i+1,rd.time,j+1,cell(s.view||''),s.glow.toFixed(5),s.look.toFixed(5),s.fruitUV.toFixed(2),s.fruitW.toFixed(2),s.E.toFixed(2),s.B.toFixed(2),s.n]))));return r.map(x=>x.join(',')).join('\n')}
 function dl(text,name){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();a.remove();return true}catch(e){return false}}
 function vData(){
-  const w=S.settings.err,L=S.settings.lead,nScans=S.items.reduce((a,i)=>a+i.scans.length,0);
+  const w=S.settings.err,LN=S.settings.line,nScans=S.items.reduce((a,i)=>a+i.scans.length,0);
   app.innerHTML=`<h1>Your data stays on this phone</h1><p class="mute">No account, no sign-in, no server. Nothing leaves the phone unless you export it.</p>
-  <div class="card"><b>What is saved</b><div class="chk"><span>Items</span><span class="num">${S.items.length}</span></div><div class="chk"><span>Scans</span><span class="num">${nScans}</span></div><div class="chk"><span>Put-back tests</span><span class="num">${S.tests.length}</span></div><div class="chk"><span>Photos</span><span>Kept on this phone only</span></div><div class="chk"><span>Name, email, location</span><span>Never collected</span></div></div>
+  <div class="card"><b>What is saved</b><div class="chk"><span>Berries</span><span class="num">${S.items.length}</span></div><div class="chk"><span>Scans</span><span class="num">${nScans}</span></div><div class="chk"><span>Put-back tests</span><span class="num">${S.tests.length}</span></div><div class="chk"><span>Photos</span><span>Kept on this phone only</span></div><div class="chk"><span>Name, email, location</span><span>Never collected</span></div></div>
   <h2>Photos</h2>
   <div class="card"><div class="seg" style="grid-template-columns:1fr 1fr"><button data-pm="research" class="${S.settings.photoMode==='research'?'on':''}">Research</button><button data-pm="everyday" class="${S.settings.photoMode==='everyday'?'on':''}">Everyday</button></div>
-   <p class="small" style="margin-top:10px">${S.settings.photoMode==='research'?'<b>Research mode:</b> each scan keeps 8 photos (1 UV + 1 white per side), cropped to the box floor, with standard names (Day03_T4_S2_UV.jpg), plus one small scoring sheet for the blind test. Export each day, copy the zip to your computer or Google Drive, then let the app free up the space. Nothing goes into the phone gallery.':'<b>Everyday mode</b> (for a food pantry volunteer): new fruit start as a one-scan check, so each berry gets one scan and a clear answer, Use first or Can wait. Only the numbers and one small preview per scan are kept. No full photos, nothing in the phone gallery.'}</p>
+   <p class="small" style="margin-top:10px">${S.settings.photoMode==='research'?`<b>Research mode</b> (all project results): each scan keeps ${2*viewsFor(FOOD)} photos (1 UV + 1 white per side, ${viewsFor(FOOD)} sides), cropped to the box floor, with standard names (Day03_S4_S2_UV.jpg), plus one scoring sheet per berry per day for blind scoring. New berries are daily tracking (build batch) or a one-scan check (blind batch), each with a days-left prediction from both the UV line and the white-light line. Put-back test, blind scoring with re-score check, and CSVs for data tables A–C. Export each day, copy the zip to your computer, then free up the space. Nothing goes into the phone gallery.`:'<b>Everyday mode</b> (for a food pantry volunteer): every new berry gets one scan and one answer from the frozen UV line: about how many days it has left, and <b>Use first</b> (0–1), <b>Use soon</b> (2–3) or <b>Can wait</b> (4 or more). Only the numbers and one small preview per scan are kept. No full photos, nothing in the phone gallery.'}</p>
    ${S.settings.photoMode==='everyday'?`<label class="cb"><input type="checkbox" id="kf" ${S.settings.keepFull?'checked':''}> Keep full photos in the app too</label>`:''}
    <div id="phStats" class="small mute" style="margin-top:6px">Counting photos…</div></div>
   <div class="grid2"><button class="btn alt" id="exT">Export today</button><button class="btn alt" id="exN">Export all new</button></div>
@@ -660,11 +670,15 @@ function vData(){
   <p class="small" id="phMsg"></p>
   <h2>Numbers</h2><div class="grid2"><button class="btn alt" id="dlc">Download scans CSV</button><button class="btn alt" id="dlw">Download put-back CSV</button></div><div class="grid2" style="margin-top:8px"><button class="btn alt" id="dlp">Download past-best CSV</button><button class="btn alt" id="dlb">Download blind scores CSV</button></div><button class="btn alt" id="cp" style="margin-top:8px">Copy scans CSV</button><p class="small mute" id="cpMsg"></p>
   <label class="f" for="imp">Restore: paste a FreshLight scans CSV</label><textarea id="imp" placeholder="label,food,example,date,…"></textarea><button class="btn alt" id="im" style="margin-top:8px">Restore from pasted CSV</button>
-  <h2>Method settings</h2><p class="small mute">Measuring errors start as placeholders. The put-back test fills them in. Days-left (lead time) comes from the build batch. Freeze these before the blind batch.</p>
-  <div class="card"><b>Sides per scan</b><p class="small mute">Set by the put-back test. 4 = rolled a quarter turn each time; 2 = rolled half a turn (the comparison).</p>${['tomato','strawberry'].map(f=>`<label class="f">${FOODS[f].name}</label><div class="seg">${VIEW_OPTS[f].map(k=>`<button data-sd="${f}:${k}" class="${viewsFor(f)===k?'on':''}">${k}</button>`).join('')}</div>`).join('')}</div>
-  ${['tomato','strawberry'].map(f=>`<div class="card"><b>${FOODS[f].name}</b>${S.settings.errSource[f]?`<p class="small mute">From put-back test ${esc(S.settings.errSource[f])}</p>`:'<p class="small mute">Placeholder values</p>'}<div class="grid2"><div><label class="f" for="wg_${f}">UV measuring error %</label><input type="number" step="0.1" id="wg_${f}" value="${w[f].glow}"></div><div><label class="f" for="wl_${f}">White measuring error %</label><input type="number" step="0.1" id="wl_${f}" value="${w[f].look}"></div></div><label class="f" for="ld_${f}">Days left after first real change (lead time)</label><input type="number" step="1" id="ld_${f}" value="${L[f]}"><label class="f" for="wx_${f}">Weight-loss limit % for "past best" (from the pre-registration)</label><input type="number" step="0.1" id="wx_${f}" value="${(S.settings.wlimit||{})[f]??''}" placeholder="not set yet"><label class="f" for="cut_${f}">One-scan cut-off (UV glow, from the build batch)</label><div class="grid2"><div><input type="number" step="0.0001" id="cut_${f}" value="${((S.settings.tri||{})[f]||{}).cut??''}" placeholder="not set"></div><div><select id="dir_${f}"><option value="up" ${((S.settings.tri||{})[f]||{}).dir!=='down'?'selected':''}>Flag when higher</option><option value="down" ${((S.settings.tri||{})[f]||{}).dir==='down'?'selected':''}>Flag when lower</option></select></div></div></div>`).join('')}
+  <h2>Method settings</h2><p class="small mute">Fill these in from Stage 0, the pilot and the build batch, then freeze them (write them down, signed and dated) before the blind batch.</p>
+  <div class="card"><b>Sides per scan</b><p class="small mute">Chosen in Stage 0 with the put-back test: the fewest sides with UV measuring error 5% or less. 4 = rolled a quarter turn each time (8 photos); 2 = rolled half a turn (4 photos).</p><div class="seg" style="grid-template-columns:1fr 1fr">${VIEW_OPTS[FOOD].map(k=>`<button data-sd="${k}" class="${viewsFor(FOOD)===k?'on':''}">${k} sides · ${2*k} photos</button>`).join('')}</div></div>
+  <div class="card"><b>Measuring error</b>${S.settings.errSource[FOOD]?`<p class="small mute">From put-back test ${esc(S.settings.errSource[FOOD])}</p>`:'<p class="small mute">Placeholder values until the put-back test is done</p>'}<div class="grid2"><div><label class="f" for="wg">UV measuring error %</label><input type="number" step="0.1" id="wg" value="${w[FOOD].glow}"></div><div><label class="f" for="wlk">White measuring error %</label><input type="number" step="0.1" id="wlk" value="${w[FOOD].look}"></div></div></div>
+  <div class="card"><b>Past best</b><label class="f" for="wx">Weight-loss limit %</label><p class="small mute">From the pilot (done before the box): the average weight loss of the pilot berries on the day each first scored 3 or showed mold, rounded to 0.5%. Copy it from the signed rules page before the first build or blind berry, and do not change it.</p><input type="number" step="0.1" id="wx" value="${(S.settings.wlimit||{})[FOOD]??''}" placeholder="not set yet"></div>
+  <div class="card"><b>Days-left lines (from the build batch, frozen before the blind batch)</b><p class="small mute">Best-fit straight line: days left = m × value + c. In Google Sheets: m = SLOPE(days left, value), c = INTERCEPT(days left, value).</p>
+   <label class="f">UV line: days left = m × UV glow + c</label><div class="grid2"><div><label class="small" for="um">m (slope)</label><input type="number" step="any" id="um" value="${(LN.uv||{}).m??''}" placeholder="not set"></div><div><label class="small" for="uc">c (crossing)</label><input type="number" step="any" id="uc" value="${(LN.uv||{}).c??''}" placeholder="not set"></div></div>
+   <label class="f">White-light line (research mode): days left = m × brightness + c</label><div class="grid2"><div><label class="small" for="wm">m (slope)</label><input type="number" step="any" id="wm" value="${(LN.white||{}).m??''}" placeholder="not set"></div><div><label class="small" for="wc">c (crossing)</label><input type="number" step="any" id="wc" value="${(LN.white||{}).c??''}" placeholder="not set"></div></div></div>
   <button class="btn" id="sv">Save settings</button>
-  <h2>Reset</h2><div class="grid2"><button class="btn alt" id="dm">Reload example items</button><button class="btn danger" id="wipe">Delete all data</button></div>`;
+  <h2>Reset</h2><div class="grid2"><button class="btn alt" id="dm">${S.items.some(i=>i.demo)?'Delete example items':'Load example items'}</button><button class="btn danger" id="wipe">Delete all data</button></div>`;
   on('dlc',()=>{$('#cpMsg').textContent=dl(csv(),'freshlight-scans-'+ds(today())+'.csv')?'Download started. If nothing happens here, use Copy.':'Downloads are blocked here. Use Copy.'});
   on('bs',()=>go('blind',{}));
   on('dlp',()=>{$('#cpMsg').textContent=dl(pastBestCsv(),'freshlight-pastbest-'+ds(today())+'.csv')?'Download started.':'Downloads are blocked here.'});
@@ -675,21 +689,23 @@ function vData(){
     t.slice(1).forEach(l=>{const[label,food,ex,date,day,views,glow,look]=l.split(',');if(!label||!FOODS[food]||isNaN(+glow))return;const k=label+'|'+food;items[k]=items[k]||{id:'r'+Object.keys(items).length+Date.now(),label,food,demo:ex==='1',day0:date,scans:[]};items[k].scans.push({date,day:+day,glow:+glow,look:+look,sides:[]})});
     const arr=Object.values(items);if(!arr.length){$('#cpMsg').textContent='No FreshLight rows found.';return}arr.forEach(i=>i.day0=i.scans[0].date);S.items=arr;save();$('#cpMsg').textContent='Restored '+arr.length+' items.'});
   app.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{S.settings.photoMode=b.dataset.pm;save();vData()});
-  app.querySelectorAll('[data-sd]').forEach(b=>b.onclick=()=>{const[f,k]=b.dataset.sd.split(':');S.settings.views[f]=+k;save();vData()});
+  app.querySelectorAll('[data-sd]').forEach(b=>b.onclick=()=>{S.settings.views[FOOD]=+b.dataset.sd;save();vData()});
   on('kf',()=>{S.settings.keepFull=$('#kf').checked;save()});
   (async()=>{const all=await allPhotos(),ph=all.filter(isPhoto),sh=all.filter(p=>!isPhoto(p)&&p.blob),full=ph.filter(p=>p.blob),nw=full.filter(p=>!p.exported);let est='';try{const e=await navigator.storage.estimate();est=' · app storage '+fmtMB(e.usage||0)+' of '+fmtMB(e.quota||0)}catch(e){}
     const el=$('#phStats');if(el)el.textContent=ph.length+' photos ('+full.length+' full, '+(ph.length-full.length)+' previews) · '+nw.length+' not exported yet · '+sh.length+' scoring sheets ('+fmtMB(sh.reduce((a,p)=>a+(p.size||0),0))+')'+est})();
   on('exT',async()=>{const t=ds(today());exportZip((await allPhotos()).filter(p=>p.blob&&isPhoto(p)&&p.date===t),'FreshLight_'+t+'.zip',$('#phMsg'))});
   on('exN',async()=>{exportZip((await allPhotos()).filter(p=>p.blob&&isPhoto(p)&&!p.exported),'FreshLight_new_'+ds(today())+'.zip',$('#phMsg'))});
-  on('blind',()=>sheet(`<h2>Blind scoring pack</h2><p class="mute">Each fruit-day is one scoring sheet: its 4 white-light sides side by side (2 × 2), cropped to the fruit. The sheets are shuffled and renamed with random codes, with a score sheet and the 0–4 rubric. The answer key is a separate file. Put-back test photos are left out.</p><button class="btn" id="bT">Today's photos</button><button class="btn alt" id="bA" style="margin-top:8px">All photos</button><button class="btn alt" id="cl" style="margin-top:8px">Cancel</button>`,(d,close)=>{
+  on('blind',()=>sheet(`<h2>Blind scoring pack</h2><p class="mute">Each berry-day is one scoring sheet: its white-light sides side by side (2 × 2), cropped to the berry. The sheets are shuffled and renamed with random codes, with a score sheet and the 0–4 rubric. The answer key is a separate file. Put-back test photos are left out.</p><button class="btn" id="bT">Today's photos</button><button class="btn alt" id="bA" style="margin-top:8px">All photos</button><button class="btn alt" id="cl" style="margin-top:8px">Cancel</button>`,(d,close)=>{
     const run=async all=>{close();const t=ds(today());blindPack((await allPhotos()).filter(p=>p.blob&&p.kind==='SHEET'&&S.items.some(i=>i.id===p.itemId)&&(all||p.date===t)),$('#phMsg'))};
     d.querySelector('#bT').onclick=()=>run(false);d.querySelector('#bA').onclick=()=>run(true);d.querySelector('#cl').onclick=close}));
   on('delSh',()=>sheet(`<h2>Delete scoring sheets?</h2><p class="mute">Only after blind scoring (and the re-score check) is finished and the past-best CSV is saved on your computer.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Delete</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
     d.querySelector('#yes').onclick=async()=>{const sh=(await allPhotos()).filter(p=>!isPhoto(p));await delPhotos(sh.map(p=>p.id));close();vData()}}));
   on('delEx',()=>sheet(`<h2>Delete exported photos?</h2><p class="mute">Full photos you have already exported are removed from the app. Previews and all numbers stay. Only do this after the zip is safely on your computer or Google Drive.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Delete</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
     d.querySelector('#yes').onclick=async()=>{const ex=(await allPhotos()).filter(p=>p.blob&&p.exported&&isPhoto(p));await putPhotos(ex.map(p=>Object.assign(p,{blob:null})));close();vData();$('#phMsg').textContent=ex.length+' full photos removed; previews kept.'}}));
-  on('sv',()=>{['tomato','strawberry'].forEach(f=>{const g=id=>+$('#'+id).value;if(g('wg_'+f)>0)w[f].glow=g('wg_'+f);if(g('wl_'+f)>0)w[f].look=g('wl_'+f);if(g('ld_'+f)>=0)L[f]=g('ld_'+f);S.settings.wlimit=S.settings.wlimit||{};const x=parseFloat($('#wx_'+f).value);S.settings.wlimit[f]=x>0?x:null;S.settings.tri=S.settings.tri||{};const cu=parseFloat($('#cut_'+f).value);S.settings.tri[f]={cut:cu>0?cu:null,dir:$('#dir_'+f).value}});save();$('#sv').textContent='Saved'});
-  on('dm',()=>{S.items=S.items.filter(i=>!i.demo).concat(demoItems());save();$('#dm').textContent='Example items loaded'});
+  on('sv',()=>{const g=id=>parseFloat($('#'+id).value);if(g('wg')>0)w[FOOD].glow=g('wg');if(g('wlk')>0)w[FOOD].look=g('wlk');
+    S.settings.wlimit=S.settings.wlimit||{};S.settings.wlimit[FOOD]=g('wx')>0?g('wx'):null;
+    const num=id=>{const v=parseFloat($('#'+id).value);return isFinite(v)?v:null};S.settings.line={uv:{m:num('um'),c:num('uc')},white:{m:num('wm'),c:num('wc')}};save();$('#sv').textContent='Saved'});
+  on('dm',()=>{const had=S.items.some(i=>i.demo);S.items=S.items.filter(i=>!i.demo).concat(had?[]:demoItems());save();vData()});
   on('wipe',()=>sheet(`<h2>Delete everything?</h2><p class="mute">All items, scans, put-back tests, photos, setup and settings will be removed from this phone. Export first if you need them.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Delete all</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;d.querySelector('#yes').onclick=async()=>{await clearPhotos();S=fresh();S.items=[];save();close();stack=[];go('home',{},false)}}));
   setDock('');
 }
