@@ -100,11 +100,12 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='17';
+const APP_VERSION='32';
 /* Box: berry circle in the middle; TWO swatches 60 mm behind it: 18% gray (B) and highlighter (E) */
-const ROIS0={food:{x:.5,y:.5,s:.42},B:{x:.61,y:.74,s:.07},E:{x:.39,y:.74,s:.07}};  /* box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
+const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045},E:{x:.41,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
 const ROI_NAME={food:'Berry circle',B:'Gray',E:'Highlighter'};
 const MARK_ORDER=['food','B','E'];
+const ROI_LIM={food:[.2,.8],B:[.015,.15],E:[.015,.15]};   /* size range of each box (part of the picture width) */
 /* The camera looks straight down, so a berry must be ROLLED (not spun) to show new surface.
    4 sides, rolled a quarter turn (90 degrees) between sides; or 2 sides half a turn apart if Stage 0 shows that is enough.
    Each side = 1 UV photo + 1 white photo, so a scan is 8 photos (4 sides) or 4 photos (2 sides). */
@@ -191,7 +192,19 @@ function drawOv(){const R=S.settings.rois,[W,H]=frameWH;
   if(view==='setup'&&(ctx.step||1)===2){ov.innerHTML=BULL;return}
   ov.innerHTML=MARK_ORDER.map(k=>{const r=R[k],hw=r.s/2,hh=r.s/2*W/H;
   return `<div class="roi ${k==='food'?'food circ':''} ${curRoi===k?'cur':''}" style="left:${(r.x-hw)*100}%;top:${(r.y-hh)*100}%;width:${r.s*100}%;height:${r.s*W/H*100}%"><span>${ROI_NAME[k]}</span></div>`}).join('')}
-box.addEventListener('click',e=>{if(!curRoi)return;const b=box.getBoundingClientRect();const r=S.settings.rois[curRoi];r.x=clamp((e.clientX-b.left)/b.width,.02,.98);r.y=clamp((e.clientY-b.top)/b.height,.02,.98);save();drawOv();if(onMark)onMark()});
+/* Setup step 3: drag (or tap) to move the yellow box; nothing moves on to the next box until the user confirms */
+let dragging=false,statTimer=null;
+function moveRoi(e){const b=box.getBoundingClientRect();const r=S.settings.rois[curRoi];r.x=clamp((e.clientX-b.left)/b.width,.02,.98);r.y=clamp((e.clientY-b.top)/b.height,.02,.98);drawOv();if(onMark)onMark()}
+box.addEventListener('pointerdown',e=>{if(!curRoi)return;dragging=true;try{box.setPointerCapture(e.pointerId)}catch(_){}moveRoi(e);e.preventDefault()});
+box.addEventListener('pointermove',e=>{if(dragging&&curRoi)moveRoi(e)});
+const endDrag=()=>{if(dragging){dragging=false;save()}};box.addEventListener('pointerup',endDrag);box.addEventListener('pointercancel',endDrag);
+/* live check of one swatch box: its brightness (MGV) and how even it is (spread of pixel brightness) */
+const statCv=document.createElement('canvas'),statX=statCv.getContext('2d',{willReadFrequently:true});
+function roiStats(k){const src=!still.hidden&&still.naturalWidth?still:(video.videoWidth?video:null);if(!src)return null;
+  const W=src.videoWidth||src.naturalWidth,H=src.videoHeight||src.naturalHeight,r=S.settings.rois[k],half=Math.max(2,Math.round(r.s*W/2)),cx=Math.round(r.x*W),cy=Math.round(r.y*H);
+  const x0=clamp(cx-half,0,W-2),y0=clamp(cy-half,0,H-2),w=Math.max(1,Math.min(2*half,W-x0)),h=Math.max(1,Math.min(2*half,H-y0));
+  statCv.width=w;statCv.height=h;statX.drawImage(src,x0,y0,w,h,0,0,w,h);const d=statX.getImageData(0,0,w,h).data;let s=0,s2=0;const n=d.length/4;
+  for(let i=0;i<d.length;i+=4){const g=(d[i]+d[i+1]+d[i+2])/3;s+=g;s2+=g*g}const m=s/n;return {mgv:m,sd:Math.sqrt(Math.max(0,s2/n-m*m))}}
 let onMark=null;
 function stopCam(){if(video.srcObject){video.srcObject.getTracks().forEach(t=>t.stop());video.srcObject=null}cam.track=null}
 async function startCam(retry){
@@ -321,12 +334,12 @@ async function exportZip(list,zipName,info){if(!list.length){info.textContent='N
 function askFree(list){const mb=list.reduce((a,p)=>a+(p.size||0),0);
   sheet(`<h2>Free up space on the phone?</h2><p class="mute">Once the zip is copied to your computer or Google Drive, these ${list.length} full photos (${fmtMB(mb)}) can be removed from the phone. Numbers, small previews and the blind-test scoring sheets stay.</p><div class="grid2"><button class="btn alt" id="no">Later</button><button class="btn danger" id="yes">Delete now</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
     d.querySelector('#yes').onclick=async()=>{await putPhotos(list.map(p=>Object.assign(p,{blob:null})));close();render()}})}
-const RUBRIC='Score each sheet 0-4 using only what you see.\nStrawberry: 0 bright red glossy plump; 1 slightly duller or darker; 2 darkening, slightly shrunken, seeds sinking; 3 soft dark or leaking area, or any fuzz (= past best); 4 collapsed or leaking.\n';
+const RUBRIC='Visual quality score: score each sheet 0-3 using only what you see. Look at all 4 sides; the worst side decides the score.\nStrawberry: 0 Fresh (plump, even red, no wrinkles, no leaking, no mold); 1 Small change (a little duller or darker than its first photo, but still plump); 2 Clear change (a dull or dark spot, or a little wrinkly; no leaking and no mold); 3 Past best (a dark, mushy-looking spot, leaking juice, or any mold).\n';
 async function blindPack(list,info){if(!list.length){info.textContent='No scoring sheets to pack yet.';return}
   info.textContent='Packing '+list.length+' scoring sheets…';const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',used=new Set(),code=()=>{let c;do{c=Array.from({length:4},()=>A[Math.floor(Math.random()*A.length)]).join('')}while(used.has(c));used.add(c);return c};
   const sh=list.slice().sort(()=>Math.random()-.5).map(p=>({p,c:code()})),stamp=ds(today()),files=[];
   for(const x of sh)files.push({name:'BlindPack_'+stamp+'/'+x.c+'.'+extOf(x.p.blob),data:new Uint8Array(await x.p.blob.arrayBuffer())});
-  files.push({name:'BlindPack_'+stamp+'/scoring_sheet.csv',data:txt(['code,score_0_to_4,notes',...sh.map(x=>x.c+',,')].join('\n'))});
+  files.push({name:'BlindPack_'+stamp+'/scoring_sheet.csv',data:txt(['code,score_0_to_3,notes',...sh.map(x=>x.c+',,')].join('\n'))});
   files.push({name:'BlindPack_'+stamp+'/README.txt',data:txt('FreshLight blind scoring pack, '+stamp+'\n'+sh.length+' scoring sheets (each = the white-light sides of one berry on one day), shuffled and renamed with random codes. No dates, items or numbers. Score each sheet on its own, without looking anything up.\nFill in scoring_sheet.csv.\n\n'+RUBRIC)});
   const key=new Blob([['code,file,item,food,date,day',...sh.map(x=>[x.c,x.p.name,x.p.label,x.p.food,x.p.date,x.p.day].map(cell).join(','))].join('\n')],{type:'text/csv'});
   info.textContent='';
@@ -343,7 +356,7 @@ async function vBlind(){
   const pick=a=>a[Math.floor(Math.random()*a.length)];
   if(ctx.mode&&(ctx.mode==='score'?todo:re).length){const p=pick(ctx.mode==='score'?todo:re),url=URL.createObjectURL(p.blob),rb=RUBRIC.split('\n').find(l=>l.startsWith(FOODS[p.food].name))||'';
     app.innerHTML=`<p class="small mute">${ctx.mode==='score'?todo.length+' sheets left':'Re-score check: '+re.length+' left'} · code ${B.codes[p.id]}</p><img src="${url}" style="width:100%;border-radius:12px;background:#000" alt="coded scoring sheet">
-     <p class="small" style="margin:8px 0">${esc(rb)}</p><div class="grid2" style="grid-template-columns:repeat(5,1fr)">${[0,1,2,3,4].map(k=>`<button class="btn ${k>=3?'danger':'alt'}" data-sc="${k}">${k}</button>`).join('')}</div>
+     <p class="small" style="margin:8px 0">${esc(rb)}</p><div class="grid2" style="grid-template-columns:repeat(4,1fr)">${[0,1,2,3].map(k=>`<button class="btn ${k>=3?'danger':'alt'}" data-sc="${k}">${k}</button>`).join('')}</div>
      <p class="small mute">Look at all 4 sides; the worst side counts. Torn between two scores? Pick the lower one. Scores cannot be changed later.</p>`;
     app.querySelectorAll('[data-sc]').forEach(b=>b.onclick=()=>{const k=+b.dataset.sc;if(ctx.mode==='score')B.scores[p.id]={a:k,t:ds(today())};else B.scores[p.id].b=k;save();URL.revokeObjectURL(url);vBlind()});
     setDock(`<button class="btn alt" id="stop">Stop for now</button>`);on('stop',()=>{ctx.mode=null;vBlind()});return}
@@ -354,15 +367,15 @@ async function vBlind(){
    ${both.length?`<div class="chk"><span>Re-score check: same score</span><span class="num">${same} of ${both.length}</span></div><div class="chk"><span>Re-score check: within 1 point</span><span class="num">${near} of ${both.length}</span></div>`:''}</div>
    <button class="btn" id="go1" ${todo.length?'':'disabled'}>Score the next sheet</button>
    <button class="btn alt" id="go2" style="margin-top:8px" ${todo.length||!done.length?'disabled':''}>${re.length?'Continue the re-score check':'Start the re-score check (1 in 5 sheets, a few days later)'}</button>
-   <p class="small mute">Past best for each berry = the earliest of: a blind score of 3 or more, weight loss reaching the limit set in Method settings, or the first mold. See "Download past-best CSV" in Your data.</p>`;
+   <p class="small mute">Past best for each berry = the earliest of: a visual quality score of 3, weight loss reaching the limit set in Method settings, or the first mold. See "Download past-best CSV" in Your data.</p>`;
   on('go1',()=>{ctx.mode='score';vBlind()});
   on('go2',()=>{if(!re.length){const pool=done.filter(p=>!B.scores[p.id].re).sort(()=>Math.random()-.5),n=Math.max(1,Math.ceil(done.length/5));pool.slice(0,n).forEach(p=>B.scores[p.id].re=true);save()}ctx.mode='rescore';vBlind()});
   setDock('')}
 
 /* ---------- navigation ---------- */
 let view='home',stack=[],ctx={};
-function go(v,c,push=true){if(push&&view!==v)stack.push([view,ctx]);view=v;ctx=c||{};curRoi=null;onMark=null;render();window.scrollTo(0,0)}
-$('#back').onclick=()=>{const p=stack.pop();if(p){view=p[0];ctx=p[1];curRoi=null;onMark=null;render()}};
+function go(v,c,push=true){if(push&&view!==v)stack.push([view,ctx]);view=v;ctx=c||{};curRoi=null;onMark=null;box.style.touchAction='';render();window.scrollTo(0,0)}
+$('#back').onclick=()=>{const p=stack.pop();if(p){view=p[0];ctx=p[1];curRoi=null;onMark=null;box.style.touchAction='';render()}};
 function setDock(html,two){dock.innerHTML=html?'<div class="in'+(two?' two':'')+'">'+html+'</div>':''}
 function mountCam(){const slot=app.querySelector('[data-cam]');if(slot){slot.replaceWith(box);drawOv()}}
 function on(id,fn){const e=document.getElementById(id);if(e)e.onclick=fn}
@@ -401,7 +414,7 @@ function vHow(){const N=viewsFor(FOOD);
   <div class="card"><b>4. One number per scan</b><p class="small">Reading = the average of the ${N} sides.</p></div>
   <div class="card"><b>5. Measuring error</b><p class="small">Take the same berry out and put it back 5 times. Measuring error = (biggest − smallest) ÷ average × 100. Goal: 5% or less for UV glow.</p></div>
   <div class="card"><b>6. Weight loss</b><p class="small">(purchase weight − today's weight) ÷ purchase weight × 100, on the 0.1 g scale.</p></div>
-  <div class="card"><b>7. Past best (the answer key)</b><p class="small">The <b>earliest</b> of: a blind score of 3 or more (0–4, coded photos in random order), weight loss reaching the limit set before the experiment, or the first mold.</p></div>
+  <div class="card"><b>7. Past best (the answer key)</b><p class="small">The <b>earliest</b> of: a visual quality score of 3 (scale 0–3, coded photos in random order), weight loss reaching the limit set before the experiment, or the first mold.</p></div>
   <div class="card"><b>8. Days left from one scan: a straight line</b><p class="small">In the build batch we watch berries every day until they go bad, so for every scan we know the <b>real days left</b>. Put them on a graph: UV glow across, days left up. Draw the best-fit straight line: <b>days left = m × UV glow + c</b> (like y = mx + c). m is how steep the line is, c is where it crosses. The two numbers are frozen before the blind test.</p><p class="small">A new berry: one scan → UV glow → put it in the line → round to a whole day (0, 1, 2, 3 or 4 or more). <b>0–1: Use first · 2–3: Use soon · 4 or more: Can wait.</b></p><p class="small mute">Research mode does the same with white-light brightness and its own line, to test whether UV beats a normal photo.</p></div>
   <div class="card"><b>9. Photo checks</b><p class="small">UV is on; no light leak (gray swatch in the UV photo as dark as at setup); highlighter below 250; gray swatch in the white photo below 250 (not washed out).</p></div>
   <p class="small mute">Strawberries at room temperature. A freshness screen, not a food-safety test.</p>`;setDock('')}
@@ -422,20 +435,32 @@ async function vSetup(){
     setDock(`<button class="btn" id="n">Next</button>`);on('n',()=>go('setup',{step:2},false));
   }
   if(st===2){
-    app.innerHTML=`${stepBar(2,SETUP_N)}<h1>Set up the box and line up the phone</h1><ol class="list"><li>Plug the 12 V adapter into the black jack in the back wall (back corner, on your right). Switch lever in the middle = lights off.</li><li>Check the two swatches are in their pockets behind the berry circle: standing behind the box, 18% gray on your right, highlighter on your left.</li><li>Put the lid on (its rim drops inside the walls). Lift the 3 stop blocks out of their slots.</li><li>Switch WHITE on and close the door. Stand behind the box. Lay the phone screen-up in portrait, top of the phone toward the door, main lens over the window.</li><li>Slide the phone until the <b>red +</b> below sits on the <b>engraved cross</b> on the floor.</li><li>Hold the phone still. Drop two stop blocks into the two side slots against the phone's long edge (same tick mark on both), then one into the front slot against the top edge of the phone. Write the tick numbers down.</li><li>From now on, always push the phone against the 3 blocks. Do not move the blocks again during the experiment.</li></ol><div data-cam></div>`;
+    app.innerHTML=`${stepBar(2,SETUP_N)}<h1>Set up the box and line up the phone</h1><ol class="list"><li>Plug the 12 V adapter into the black jack on the right side wall, near the back corner (seen from behind). Switch lever in the middle = lights off.</li><li>Check the two swatches are in their pockets behind the berry circle: standing behind the box, 18% gray on your right, highlighter on your left (the two pockets behind the circle). The floor has spare pockets on every side: if you moved the swatches, tap the pockets you used.</li><li>Put the lid on (its rim drops inside the walls).</li><li>Switch WHITE on and close the door. Stand behind the box. Lay the phone screen-up in portrait, top of the phone toward the door, main lens over the window.</li><li>Slide the phone until the <b>red +</b> below sits on the <b>engraved cross</b> on the floor.</li><li>Hold the phone still. Drop the top stop into the front groove that puts it closest to the top edge of the phone, and the side stop into the side groove closest to its camera-side edge. Write down which groove each one is in.</li><li>From now on, always push the phone against the two stops. Do not move them during the experiment.</li></ol><div data-cam></div>`;
     mountCam();if(cam.mode==='live'&&!cam.track)await startCam();
     drawOv();setDock(`<button class="btn" id="n">The phone is lined up</button>`);on('n',()=>go('setup',{step:3},false));
   }
   if(st===3){
-    let i=ctx.i||0;
-    const paint=()=>{curRoi=MARK_ORDER[i];drawOv();const t=$('#markT');if(t)t.innerHTML=i===0?`Tap the <b>center of the engraved circle</b>, then use the slider so the round box just covers the circle. Then tap <b>Next swatch</b> (1 of ${MARK_ORDER.length}).`:`Tap the middle of the <b>${ROI_NAME[MARK_ORDER[i]]}</b> swatch (${i+1} of ${MARK_ORDER.length}).`;const sz=$('#szW');if(sz)sz.hidden=i!==0};
-    app.innerHTML=`${stepBar(3,SETUP_N)}<h1>Mark the circle and the swatches</h1><p class="mute">Switch WHITE on, box empty. The circle and swatches never move, so you only do this once.</p><p id="markT" style="min-height:4.5em"></p><div data-cam></div>
-    <div id="szW"><label class="f" for="sz">Circle size</label><input type="range" id="sz" min="0.2" max="0.8" step="0.01" value="${S.settings.rois.food.s}"></div>${cam.mode==='photo'?'<button class="btn alt" id="snap">Take a photo to mark on</button>':''}`;
-    mountCam();paint();$('#sz').oninput=e=>{S.settings.rois.food.s=+e.target.value;save();drawOv()};
-    onMark=()=>{if(i===0)return;if(i<MARK_ORDER.length-1){i++;ctx.i=i;paint()}else{curRoi=null;drawOv();$('#markT').innerHTML='All three are set. Redo this step if one is off.'}};
-    on('snap',async()=>{await pickPhoto()});
-    setDock(`<button class="btn alt" id="nx">Next swatch</button><button class="btn" id="n">All look right</button>`,true);
-    on('nx',()=>{if(i<MARK_ORDER.length-1){i++;ctx.i=i;paint()}});on('n',()=>{curRoi=null;go('setup',{step:4},false)});
+    let i=Math.min(ctx.i||0,MARK_ORDER.length-1);const last=()=>i===MARK_ORDER.length-1;
+    const hint=k=>k==='food'?'Drag (or tap) to put the round yellow box on the <b>center of the engraved circle</b>. Use the size slider so it just covers the circle.':`Drag (or tap) the yellow box onto the <b>${ROI_NAME[k]}</b> swatch. Make it a little smaller than the swatch so it sits fully <b>inside</b> it, with no floor or edge showing.`;
+    app.innerHTML=`${stepBar(3,SETUP_N)}<h1>Mark the circle and the swatches</h1><p class="mute">Switch WHITE on, box empty. Move and resize each box until you are happy, then confirm it. Nothing moves on by itself, and you can go back to any box.</p>
+    <p class="small mute" id="markN"></p><p id="markT" style="min-height:3em"></p><div data-cam></div>
+    <div class="grid2" style="grid-template-columns:repeat(4,1fr);margin:8px 0">${[['←',-1,0,'left'],['↑',0,-1,'up'],['↓',0,1,'down'],['→',1,0,'right']].map(([t,dx,dy,w])=>`<button class="btn alt" data-nx="${dx}" data-ny="${dy}" aria-label="Move the box ${w}">${t}</button>`).join('')}</div>
+    <label class="f" for="sz">Box size</label><input type="range" id="sz" step="0.0025">
+    <div class="card" id="rst"></div>${cam.mode==='photo'?'<button class="btn alt" id="snap">Take a photo to mark on</button>':''}`;
+    mountCam();const sz=$('#sz');
+    const stats=()=>{const k=MARK_ORDER[i],el=$('#rst');if(!el)return;
+      if(k==='food'){el.innerHTML='<p class="small mute">Only the red berry inside this circle is measured (floor, glare and the green top are left out), so the circle can be a little bigger than the engraved ring.</p>';return}
+      const t=roiStats(k);if(!t){el.innerHTML='<p class="small mute">No picture yet.</p>';return}const even=t.sd<10;
+      el.innerHTML=`<div class="chk"><span>${ROI_NAME[k]} brightness (MGV)</span><span class="num">${t.mgv.toFixed(0)}</span></div><div class="chk"><span>Box sits evenly inside the swatch</span><span class="${even?'pass':'fail'}">${even?'Yes':'Check'}</span></div>${even?'':'<p class="small" style="color:var(--bad)">The box may touch the swatch edge or the floor. Move it to the middle of the swatch or make it smaller.</p>'}`};
+    const paint=()=>{const k=MARK_ORDER[i],[lo,hi]=ROI_LIM[k];curRoi=k;box.style.touchAction='none';sz.min=lo;sz.max=hi;sz.value=S.settings.rois[k].s;
+      $('#markN').textContent=`Box ${i+1} of ${MARK_ORDER.length}: ${ROI_NAME[k]}`;$('#markT').innerHTML=hint(k);drawOv();stats();
+      setDock(`<button class="btn alt" id="pv" ${i?'':'disabled'}>Previous box</button><button class="btn" id="ok">${last()?'Confirm · next step':'Confirm · next box'}</button>`,true);
+      on('pv',()=>{if(i>0){i--;ctx.i=i;paint()}});
+      on('ok',()=>{save();if(!last()){i++;ctx.i=i;paint()}else{clearInterval(statTimer);ctx.i=0;go('setup',{step:4},false)}})};
+    sz.oninput=e=>{S.settings.rois[MARK_ORDER[i]].s=+e.target.value;save();drawOv();stats()};
+    app.querySelectorAll('[data-nx]').forEach(b=>b.onclick=()=>{const r=S.settings.rois[MARK_ORDER[i]];r.x=clamp(r.x+(+b.dataset.nx)*.004,.02,.98);r.y=clamp(r.y+(+b.dataset.ny)*.004,.02,.98);save();drawOv();stats()});
+    onMark=()=>stats();on('snap',async()=>{await pickPhoto();stats()});paint();
+    clearInterval(statTimer);statTimer=setInterval(()=>{if(view!=='setup'||ctx.step!==3){clearInterval(statTimer);return}stats()},700);
   }
   if(st===4||st===5){
     const kind=st===4?'uv':'white',isUV=st===4,pr=S.settings.presets[kind];
@@ -452,7 +477,7 @@ async function vSetup(){
   if(st===6){
     S.settings.setupDone=true;save();
     app.innerHTML=`${stepBar(6,SETUP_N)}<h1>Setup done</h1><p>Your camera, its locked settings, the berry circle and the two swatches are saved on this phone.</p><div class="card">${['uv','white'].map(k=>S.settings.presets[k]?`<b>${k==='uv'?'UV':'White'}</b>${repHtml(S.settings.presets[k].rep)}`:'').join('')||'<p class="small mute">Photo mode: no camera settings saved.</p>'}</div>
-    <div class="note"><b>Next: the put-back test.</b> Before the real experiment, take the same strawberry out and put it back 5 times. How much the numbers change when nothing really changed is your <b>measuring error</b>. A change only counts as real if it is bigger than that.</div><p class="small mute">Run setup again if you change phones or move the stop blocks.</p>`;
+    <div class="note"><b>Next: the put-back test.</b> Before the real experiment, take the same strawberry out and put it back 5 times. How much the numbers change when nothing really changed is your <b>measuring error</b>. A change only counts as real if it is bigger than that.</div><p class="small mute">Run setup again if you change phones or move the stops.</p>`;
     setDock(`<button class="btn alt" id="h">Home</button><button class="btn" id="n">Put-back test</button>`,true);on('h',()=>{stack=[];go('home',{},false)});on('n',()=>{stack=[['home',{}]];go('putback',{},false)});
   }
 }
@@ -576,7 +601,7 @@ function vItem(){
   app.innerHTML=`<h1>${esc(it.label)} · Strawberry${it.demo?'<span class="demo">Example</span>':''}</h1><p class="mute">${it.quick?'One-scan check':'Daily tracking'} · first scan ${nice(it.day0)} · ${it.scans.length} scan${it.scans.length>1?'s':''} · <span class="st ${e.status}">${e.label}</span></p>
   <div class="card"><b>UV glow by day</b><div class="fig" id="fig"><svg role="img" aria-label="UV glow by day"></svg></div></div>
   <div class="card"><table><thead><tr><th>Day</th><th>°C</th><th>UV glow</th><th>White</th><th>Weight</th><th>Loss</th><th>Mold</th></tr></thead><tbody>${it.scans.map(s=>{const wl=weightLoss(it,s);return `<tr><td>${s.day} · ${nice(s.date)}${s.old?' *':''}</td><td class="num">${s.room??'—'}</td><td class="num">${s.glow.toFixed(4)}</td><td class="num">${s.look.toFixed(4)}</td><td class="num">${s.weight>0?s.weight:'—'}</td><td class="num">${wl!=null?wl.toFixed(1)+'%':'—'}</td><td>${s.mold?'Yes':''}</td></tr>`}).join('')}</tbody></table>${it.scans.some(s=>s.old)?'<p class="small mute">* measured with an old box and method</p>':''}</div>
-  <div class="card"><b>Past best (earliest of 3 signs)</b><div class="chk"><span>Blind score 3 or more</span><span class="num">${pb.byScore!=null?'Day '+pb.byScore:'—'}</span></div><div class="chk"><span>Weight loss reached ${pb.lim>0?pb.lim+'%':'the limit (not set yet)'}</span><span class="num">${pb.byWeight!=null?'Day '+pb.byWeight:'—'}</span></div><div class="chk"><span>First mold</span><span class="num">${pb.byMold!=null?'Day '+pb.byMold:'—'}</span></div><div class="chk"><span><b>Past best</b></span><b>${pb.day!=null?'Day '+pb.day:'not yet'}</b></div>
+  <div class="card"><b>Past best (earliest of 3 signs)</b><div class="chk"><span>Visual quality score 3</span><span class="num">${pb.byScore!=null?'Day '+pb.byScore:'—'}</span></div><div class="chk"><span>Weight loss reached ${pb.lim>0?pb.lim+'%':'the limit (not set yet)'}</span><span class="num">${pb.byWeight!=null?'Day '+pb.byWeight:'—'}</span></div><div class="chk"><span>First mold</span><span class="num">${pb.byMold!=null?'Day '+pb.byMold:'—'}</span></div><div class="chk"><span><b>Past best</b></span><b>${pb.day!=null?'Day '+pb.day:'not yet'}</b></div>
    ${it.quick?`<div class="chk"><span>Real days left after the one scan</span><b>${(()=>{const r=realLeft(it);return r==null?'wait':dlTxt(r)})()}</b></div>`:''}</div>
   ${it.quick?`<div class="card"><b>Predicted days left (first scan)</b>${flagRows(it,e)}${(()=>{const r=realLeft(it);if(r==null||!e.uvF)return'';return `<p class="small">Miss: UV ${Math.abs(e.uvF.d-r)} day${Math.abs(e.uvF.d-r)===1?'':'s'}${e.wF&&S.settings.photoMode==='research'?' · white light '+Math.abs(e.wF.d-r)+' day'+(Math.abs(e.wF.d-r)===1?'':'s'):''}</p>`})()}</div>`:''}
   <div class="card"><b>Photos</b><div id="ph" class="small mute" style="margin-top:6px">Loading…</div></div>
@@ -643,7 +668,7 @@ function weightLoss(it,s){const w0=it.w0||(it.scans.find(x=>x.weight>0)||{}).wei
 function pastBest(it){const lim=(S.settings.wlimit||{})[it.food],B=S.blind||{scores:{},meta:{}};let byScore=null,byWeight=null,byMold=null;
   it.scans.forEach(s=>{if(byMold==null&&s.mold)byMold=s.day;const wl=weightLoss(it,s);if(byWeight==null&&lim>0&&wl!=null&&wl>=lim)byWeight=s.day});
   Object.entries(B.scores||{}).forEach(([id,v])=>{const m=(B.meta||{})[id];if(m&&m.itemId===it.id&&v.a>=3&&(byScore==null||m.day<byScore))byScore=m.day});
-  const c=[[byScore,'blind score'],[byWeight,'weight loss'],[byMold,'mold']].filter(x=>x[0]!=null),d=c.length?Math.min(...c.map(x=>x[0])):null;
+  const c=[[byScore,'visual quality score'],[byWeight,'weight loss'],[byMold,'mold']].filter(x=>x[0]!=null),d=c.length?Math.min(...c.map(x=>x[0])):null;
   return {byScore,byWeight,byMold,lim,day:d,by:c.filter(x=>x[0]===d).map(x=>x[1]).join(' + ')}}
 function pastBestCsv(){const r=[['label','food','past_best_day','triggered_by','day_blind_score_3','day_weight_limit','day_mold','weight_limit_pct','sheets_scored','one_scan','uv_days_left_pred','white_days_left_pred','real_days_left','uv_miss_days','white_miss_days','weight_loss_at_score3_or_mold']];
   S.items.filter(i=>!i.demo).forEach(it=>{const b=pastBest(it),n=Object.keys((S.blind||{}).scores||{}).filter(id=>((S.blind.meta||{})[id]||{}).itemId===it.id).length;
@@ -695,7 +720,7 @@ function vData(){
     const el=$('#phStats');if(el)el.textContent=ph.length+' photos ('+full.length+' full, '+(ph.length-full.length)+' previews) · '+nw.length+' not exported yet · '+sh.length+' scoring sheets ('+fmtMB(sh.reduce((a,p)=>a+(p.size||0),0))+')'+est})();
   on('exT',async()=>{const t=ds(today());exportZip((await allPhotos()).filter(p=>p.blob&&isPhoto(p)&&p.date===t),'FreshLight_'+t+'.zip',$('#phMsg'))});
   on('exN',async()=>{exportZip((await allPhotos()).filter(p=>p.blob&&isPhoto(p)&&!p.exported),'FreshLight_new_'+ds(today())+'.zip',$('#phMsg'))});
-  on('blind',()=>sheet(`<h2>Blind scoring pack</h2><p class="mute">Each berry-day is one scoring sheet: its white-light sides side by side (2 × 2), cropped to the berry. The sheets are shuffled and renamed with random codes, with a score sheet and the 0–4 rubric. The answer key is a separate file. Put-back test photos are left out.</p><button class="btn" id="bT">Today's photos</button><button class="btn alt" id="bA" style="margin-top:8px">All photos</button><button class="btn alt" id="cl" style="margin-top:8px">Cancel</button>`,(d,close)=>{
+  on('blind',()=>sheet(`<h2>Blind scoring pack</h2><p class="mute">Each berry-day is one scoring sheet: its white-light sides side by side (2 × 2), cropped to the berry. The sheets are shuffled and renamed with random codes, with a score sheet and the 0–3 visual quality score guide. The answer key is a separate file. Put-back test photos are left out.</p><button class="btn" id="bT">Today's photos</button><button class="btn alt" id="bA" style="margin-top:8px">All photos</button><button class="btn alt" id="cl" style="margin-top:8px">Cancel</button>`,(d,close)=>{
     const run=async all=>{close();const t=ds(today());blindPack((await allPhotos()).filter(p=>p.blob&&p.kind==='SHEET'&&S.items.some(i=>i.id===p.itemId)&&(all||p.date===t)),$('#phMsg'))};
     d.querySelector('#bT').onclick=()=>run(false);d.querySelector('#bA').onclick=()=>run(true);d.querySelector('#cl').onclick=close}));
   on('delSh',()=>sheet(`<h2>Delete scoring sheets?</h2><p class="mute">Only after blind scoring (and the re-score check) is finished and the past-best CSV is saved on your computer.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Delete</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
