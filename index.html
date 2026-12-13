@@ -54,12 +54,12 @@ p{margin:6px 0}.mute{color:var(--mute)}.small{font-size:13px}
 .steps{display:flex;gap:6px;margin:8px 0 4px}.steps i{flex:1;height:5px;border-radius:3px;background:var(--soft)}.steps i.on{background:var(--acc2)}
 .cam{position:relative;width:100%;aspect-ratio:4/3;background:#0B100D;border-radius:16px;overflow:hidden;margin:10px 0}
 .cam video,.cam img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
-.ov{position:absolute;inset:0;pointer-events:none}
-.roi{position:absolute;border:2px dashed #fff;border-radius:4px}.roi.food{border-color:#B9AEFF}.roi.cur{border:3px solid #FFE14D}
+.zw{position:absolute;inset:0;transform-origin:0 0;--z:1}.ov{position:absolute;inset:0;pointer-events:none}
+.roi{position:absolute;border:calc(2px / var(--z)) dashed #fff;border-radius:calc(4px / var(--z))}.roi.food{border-color:#B9AEFF}.roi.cur{border:calc(3px / var(--z)) solid #FFE14D;z-index:2}
 .roi.circ{border-radius:50%}
 .thumbs.t4{grid-template-columns:repeat(4,minmax(0,1fr))}
 input[type=range]{width:100%;accent-color:var(--acc)}
-.roi span{position:absolute;left:-2px;top:-22px;font:600 11px 'IBM Plex Sans',system-ui,sans-serif;background:rgba(0,0,0,.65);color:#fff;padding:1px 5px;border-radius:4px;white-space:nowrap}
+.roi span{position:absolute;left:0;top:100%;margin-top:calc(2px / var(--z));font:600 calc(10px / var(--z)) 'IBM Plex Sans',system-ui,sans-serif;background:rgba(0,0,0,.55);color:#fff;padding:0 calc(4px / var(--z));border-radius:calc(4px / var(--z));white-space:nowrap}.roi.cur span{top:auto;bottom:100%;margin:0 0 calc(3px / var(--z));font-size:calc(13px / var(--z));background:#FFE14D;color:#000}
 .camMsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#E4F1E8;padding:20px;font-size:14px}
 .chk{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}.chk:last-child{border:0}
 .pass{color:var(--ok);font-weight:600}.fail{color:var(--bad);font-weight:600}.na{color:var(--mute)}
@@ -100,7 +100,7 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='32';
+const APP_VERSION='33';
 /* Box: berry circle in the middle; TWO swatches 60 mm behind it: 18% gray (B) and highlighter (E) */
 const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045},E:{x:.41,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
 const ROI_NAME={food:'Berry circle',B:'Gray',E:'Highlighter'};
@@ -182,7 +182,7 @@ function evalItem(it){
 /* ---------- camera ---------- */
 const cam={track:null,caps:{},mode:'unknown',err:''};
 const box=document.createElement('div');box.className='cam';
-box.innerHTML='<video playsinline muted autoplay></video><img alt="Captured photo" hidden><div class="ov"></div><div class="camMsg"></div>';
+box.innerHTML='<div class="zw"><video playsinline muted autoplay></video><img alt="Captured photo" hidden><div class="ov"></div></div><div class="camMsg"></div>';
 const video=box.querySelector('video'),still=box.querySelector('img'),ov=box.querySelector('.ov'),msg=box.querySelector('.camMsg');
 let curRoi=null,frameWH=[4,3];
 /* bullseye for lining up the phone: a red + at the exact middle of the picture */
@@ -192,12 +192,28 @@ function drawOv(){const R=S.settings.rois,[W,H]=frameWH;
   if(view==='setup'&&(ctx.step||1)===2){ov.innerHTML=BULL;return}
   ov.innerHTML=MARK_ORDER.map(k=>{const r=R[k],hw=r.s/2,hh=r.s/2*W/H;
   return `<div class="roi ${k==='food'?'food circ':''} ${curRoi===k?'cur':''}" style="left:${(r.x-hw)*100}%;top:${(r.y-hh)*100}%;width:${r.s*100}%;height:${r.s*W/H*100}%"><span>${ROI_NAME[k]}</span></div>`}).join('')}
-/* Setup step 3: drag (or tap) to move the yellow box; nothing moves on to the next box until the user confirms */
-let dragging=false,statTimer=null;
-function moveRoi(e){const b=box.getBoundingClientRect();const r=S.settings.rois[curRoi];r.x=clamp((e.clientX-b.left)/b.width,.02,.98);r.y=clamp((e.clientY-b.top)/b.height,.02,.98);drawOv();if(onMark)onMark()}
-box.addEventListener('pointerdown',e=>{if(!curRoi)return;dragging=true;try{box.setPointerCapture(e.pointerId)}catch(_){}moveRoi(e);e.preventDefault()});
-box.addEventListener('pointermove',e=>{if(dragging&&curRoi)moveRoi(e)});
-const endDrag=()=>{if(dragging){dragging=false;save()}};box.addEventListener('pointerup',endDrag);box.addEventListener('pointercancel',endDrag);
+/* Setup step 3 (v33): zoom in on the picture, pan it, drag the yellow box to move it, pinch (or slider / − +) to resize it.
+   Nothing moves on to the next box until the user taps Confirm. */
+let statTimer=null;const zw=box.querySelector('.zw'),Z={z:1,cx:.5,cy:.5};
+function applyZoom(){const z=Z.z,h=.5/z;Z.cx=clamp(Z.cx,h,1-h);Z.cy=clamp(Z.cy,h,1-h);zw.style.setProperty('--z',z);
+  zw.style.transform=z===1?'':`translate(${(.5-Z.cx*z)*100}%,${(.5-Z.cy*z)*100}%) scale(${z})`;const zl=document.getElementById('zl');if(zl)zl.textContent=z+'×'}
+function setZoom(z,c){Z.z=clamp(z,1,6);if(c){Z.cx=c.x;Z.cy=c.y}applyZoom()}
+const toFrame=e=>{const b=box.getBoundingClientRect();return {x:((e.clientX-b.left)/b.width-.5)/Z.z+Z.cx,y:((e.clientY-b.top)/b.height-.5)/Z.z+Z.cy}};
+function inRoi(p,k){const r=S.settings.rois[k],[W,H]=frameWH,hw=Math.max(r.s/2,.04/Z.z),hh=hw*W/H;return Math.abs(p.x-r.x)<=hw*1.4&&Math.abs(p.y-r.y)<=hh*1.4}
+const ptrs=new Map();let gest=null;
+box.addEventListener('pointerdown',e=>{if(!curRoi)return;e.preventDefault();try{box.setPointerCapture(e.pointerId)}catch(_){}ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2){const [p,q]=[...ptrs.values()];gest={kind:'pinch',d0:Math.hypot(p.x-q.x,p.y-q.y),s0:S.settings.rois[curRoi].s};return}
+  const p=toFrame(e),r=S.settings.rois[curRoi];
+  gest=inRoi(p,curRoi)?{kind:'move',dx:r.x-p.x,dy:r.y-p.y}:{kind:'pan',sx:e.clientX,sy:e.clientY,cx:Z.cx,cy:Z.cy,moved:false,p}});
+box.addEventListener('pointermove',e=>{if(!curRoi||!ptrs.has(e.pointerId)||!gest)return;ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});const r=S.settings.rois[curRoi];
+  if(gest.kind==='pinch'){if(ptrs.size<2)return;const [p,q]=[...ptrs.values()],d=Math.hypot(p.x-q.x,p.y-q.y),[lo,hi]=ROI_LIM[curRoi];r.s=clamp(gest.s0*d/Math.max(1,gest.d0),lo,hi);drawOv();if(onMark)onMark();return}
+  if(gest.kind==='move'){const p=toFrame(e);r.x=clamp(p.x+gest.dx,.02,.98);r.y=clamp(p.y+gest.dy,.02,.98);drawOv();if(onMark)onMark();return}
+  const bb=box.getBoundingClientRect(),mx=e.clientX-gest.sx,my=e.clientY-gest.sy;if(Math.hypot(mx,my)>8)gest.moved=true;
+  if(gest.moved&&Z.z>1){Z.cx=gest.cx-mx/bb.width/Z.z;Z.cy=gest.cy-my/bb.height/Z.z;applyZoom()}});
+function endPtr(e){if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);
+  if(gest&&gest.kind==='pan'&&!gest.moved&&ptrs.size===0){const r=S.settings.rois[curRoi];r.x=clamp(gest.p.x,.02,.98);r.y=clamp(gest.p.y,.02,.98);drawOv();if(onMark)onMark()}
+  if(ptrs.size===0){gest=null;save()}else if(gest&&gest.kind==='pinch')gest=null}
+box.addEventListener('pointerup',endPtr);box.addEventListener('pointercancel',endPtr);
 /* live check of one swatch box: its brightness (MGV) and how even it is (spread of pixel brightness) */
 const statCv=document.createElement('canvas'),statX=statCv.getContext('2d',{willReadFrequently:true});
 function roiStats(k){const src=!still.hidden&&still.naturalWidth?still:(video.videoWidth?video:null);if(!src)return null;
@@ -374,8 +390,8 @@ async function vBlind(){
 
 /* ---------- navigation ---------- */
 let view='home',stack=[],ctx={};
-function go(v,c,push=true){if(push&&view!==v)stack.push([view,ctx]);view=v;ctx=c||{};curRoi=null;onMark=null;box.style.touchAction='';render();window.scrollTo(0,0)}
-$('#back').onclick=()=>{const p=stack.pop();if(p){view=p[0];ctx=p[1];curRoi=null;onMark=null;box.style.touchAction='';render()}};
+function go(v,c,push=true){if(push&&view!==v)stack.push([view,ctx]);view=v;ctx=c||{};curRoi=null;onMark=null;box.style.touchAction='';setZoom(1,{x:.5,y:.5});render();window.scrollTo(0,0)}
+$('#back').onclick=()=>{const p=stack.pop();if(p){view=p[0];ctx=p[1];curRoi=null;onMark=null;box.style.touchAction='';setZoom(1,{x:.5,y:.5});render()}};
 function setDock(html,two){dock.innerHTML=html?'<div class="in'+(two?' two':'')+'">'+html+'</div>':''}
 function mountCam(){const slot=app.querySelector('[data-cam]');if(slot){slot.replaceWith(box);drawOv()}}
 function on(id,fn){const e=document.getElementById(id);if(e)e.onclick=fn}
@@ -441,24 +457,32 @@ async function vSetup(){
   }
   if(st===3){
     let i=Math.min(ctx.i||0,MARK_ORDER.length-1);const last=()=>i===MARK_ORDER.length-1;
-    const hint=k=>k==='food'?'Drag (or tap) to put the round yellow box on the <b>center of the engraved circle</b>. Use the size slider so it just covers the circle.':`Drag (or tap) the yellow box onto the <b>${ROI_NAME[k]}</b> swatch. Make it a little smaller than the swatch so it sits fully <b>inside</b> it, with no floor or edge showing.`;
-    app.innerHTML=`${stepBar(3,SETUP_N)}<h1>Mark the circle and the swatches</h1><p class="mute">Switch WHITE on, box empty. Move and resize each box until you are happy, then confirm it. Nothing moves on by itself, and you can go back to any box.</p>
-    <p class="small mute" id="markN"></p><p id="markT" style="min-height:3em"></p><div data-cam></div>
-    <div class="grid2" style="grid-template-columns:repeat(4,1fr);margin:8px 0">${[['←',-1,0,'left'],['↑',0,-1,'up'],['↓',0,1,'down'],['→',1,0,'right']].map(([t,dx,dy,w])=>`<button class="btn alt" data-nx="${dx}" data-ny="${dy}" aria-label="Move the box ${w}">${t}</button>`).join('')}</div>
-    <label class="f" for="sz">Box size</label><input type="range" id="sz" step="0.0025">
+    const hint=k=>k==='food'?'Put the round <b>yellow</b> box on the <b>engraved circle</b> and make it just cover the circle.':`Put the <b>yellow</b> box on the <b>${ROI_NAME[k]}</b> swatch. Make it a little smaller than the swatch so it sits fully <b>inside</b> it (no floor or edge).`;
+    app.innerHTML=`${stepBar(3,SETUP_N)}<h1>Mark the circle and the swatches</h1>
+    <p class="small mute" id="markN" style="margin:0"></p><p id="markT" style="margin:2px 0 6px"></p>
+    <p class="small mute" style="margin:0 0 4px">Drag the yellow box to move it · drag outside it to pan · pinch to resize · tap a spot to jump the box there.</p>
+    <div data-cam></div>
+    <div class="grid2" style="grid-template-columns:1fr auto 1fr 1.4fr;gap:6px;margin:6px 0"><button class="btn alt" id="zo" aria-label="Zoom out">Zoom −</button><span class="num" id="zl" style="align-self:center;min-width:2.5em;text-align:center">1×</span><button class="btn alt" id="zi" aria-label="Zoom in">Zoom +</button><button class="btn alt" id="zc">Center on box</button></div>
+    <div class="grid2" style="grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0">${[['←',-1,0,'left'],['↑',0,-1,'up'],['↓',0,1,'down'],['→',1,0,'right']].map(([t,dx,dy,w])=>`<button class="btn alt" data-nx="${dx}" data-ny="${dy}" aria-label="Move the box ${w}">${t}</button>`).join('')}</div>
+    <label class="f" for="sz" style="margin:6px 0 2px">Box size</label><div class="row"><button class="btn alt" id="sm" style="width:52px" aria-label="Smaller">−</button><input type="range" id="sz" step="0.001" class="grow"><button class="btn alt" id="sp" style="width:52px" aria-label="Bigger">+</button></div>
     <div class="card" id="rst"></div>${cam.mode==='photo'?'<button class="btn alt" id="snap">Take a photo to mark on</button>':''}`;
-    mountCam();const sz=$('#sz');
-    const stats=()=>{const k=MARK_ORDER[i],el=$('#rst');if(!el)return;
+    mountCam();box.style.touchAction='none';const sz=$('#sz');
+    const stats=()=>{const k=MARK_ORDER[i],el=$('#rst');if(!el)return;sz.value=S.settings.rois[k].s;
       if(k==='food'){el.innerHTML='<p class="small mute">Only the red berry inside this circle is measured (floor, glare and the green top are left out), so the circle can be a little bigger than the engraved ring.</p>';return}
       const t=roiStats(k);if(!t){el.innerHTML='<p class="small mute">No picture yet.</p>';return}const even=t.sd<10;
       el.innerHTML=`<div class="chk"><span>${ROI_NAME[k]} brightness (MGV)</span><span class="num">${t.mgv.toFixed(0)}</span></div><div class="chk"><span>Box sits evenly inside the swatch</span><span class="${even?'pass':'fail'}">${even?'Yes':'Check'}</span></div>${even?'':'<p class="small" style="color:var(--bad)">The box may touch the swatch edge or the floor. Move it to the middle of the swatch or make it smaller.</p>'}`};
-    const paint=()=>{const k=MARK_ORDER[i],[lo,hi]=ROI_LIM[k];curRoi=k;box.style.touchAction='none';sz.min=lo;sz.max=hi;sz.value=S.settings.rois[k].s;
-      $('#markN').textContent=`Box ${i+1} of ${MARK_ORDER.length}: ${ROI_NAME[k]}`;$('#markT').innerHTML=hint(k);drawOv();stats();
+    const step=d=>{const k=MARK_ORDER[i],[lo,hi]=ROI_LIM[k],r=S.settings.rois[k];r.s=clamp(+(r.s*(1+d)).toFixed(4),lo,hi);save();drawOv();stats()};
+    const paint=()=>{const k=MARK_ORDER[i],[lo,hi]=ROI_LIM[k],r=S.settings.rois[k];curRoi=k;sz.min=lo;sz.max=hi;
+      $('#markN').textContent=`Box ${i+1} of ${MARK_ORDER.length}: ${ROI_NAME[k]}`;$('#markT').innerHTML=hint(k);
+      setZoom(k==='food'?1:3,{x:r.x,y:r.y});drawOv();stats();
       setDock(`<button class="btn alt" id="pv" ${i?'':'disabled'}>Previous box</button><button class="btn" id="ok">${last()?'Confirm · next step':'Confirm · next box'}</button>`,true);
       on('pv',()=>{if(i>0){i--;ctx.i=i;paint()}});
       on('ok',()=>{save();if(!last()){i++;ctx.i=i;paint()}else{clearInterval(statTimer);ctx.i=0;go('setup',{step:4},false)}})};
     sz.oninput=e=>{S.settings.rois[MARK_ORDER[i]].s=+e.target.value;save();drawOv();stats()};
-    app.querySelectorAll('[data-nx]').forEach(b=>b.onclick=()=>{const r=S.settings.rois[MARK_ORDER[i]];r.x=clamp(r.x+(+b.dataset.nx)*.004,.02,.98);r.y=clamp(r.y+(+b.dataset.ny)*.004,.02,.98);save();drawOv();stats()});
+    on('sm',()=>step(-.08));on('sp',()=>step(.08));
+    on('zi',()=>{const r=S.settings.rois[MARK_ORDER[i]];setZoom(Z.z+1,Z.z===1?{x:r.x,y:r.y}:null)});on('zo',()=>setZoom(Z.z-1));
+    on('zc',()=>{const r=S.settings.rois[MARK_ORDER[i]];setZoom(Math.max(Z.z,2),{x:r.x,y:r.y})});
+    app.querySelectorAll('[data-nx]').forEach(b=>b.onclick=()=>{const r=S.settings.rois[MARK_ORDER[i]],st=.003/Z.z;r.x=clamp(r.x+(+b.dataset.nx)*st,.02,.98);r.y=clamp(r.y+(+b.dataset.ny)*st,.02,.98);save();drawOv();stats()});
     onMark=()=>stats();on('snap',async()=>{await pickPhoto();stats()});paint();
     clearInterval(statTimer);statTimer=setInterval(()=>{if(view!=='setup'||ctx.step!==3){clearInterval(statTimer);return}stats()},700);
   }
