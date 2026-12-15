@@ -100,12 +100,12 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='36';
-/* Box: berry circle in the middle; TWO swatches 60 mm behind it: 18% gray (B) and highlighter (E) */
-const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045},E:{x:.41,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
-const ROI_NAME={food:'Berry circle',B:'Gray',E:'Highlighter'};
-const MARK_ORDER=['food','B','E'];
-const ROI_LIM={food:[.2,.8],B:[.015,.15],E:[.015,.15]};   /* size range of each box (part of the picture width) */
+const APP_VERSION='38';
+/* Box: berry circle in the middle; ONE swatch behind it: 18% gray card (B). v37: no highlighter (it maxed out under UV). v38: the gray card is the ruler for BOTH lights: UV glow = berry MGV ÷ gray MGV in the UV photo (the card reflects the UV LED's faint violet light), white brightness = berry MGV ÷ gray MGV in the white photo. */
+const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
+const ROI_NAME={food:'Berry circle',B:'Gray card'};
+const MARK_ORDER=['food','B'];
+const ROI_LIM={food:[.2,.8],B:[.015,.15]};   /* size range of each box (part of the picture width) */
 /* The camera looks straight down, so a berry must be ROLLED (not spun) to show new surface.
    4 sides, rolled a quarter turn (90 degrees) between sides; or 2 sides half a turn apart if Stage 0 shows that is enough.
    Each side = 1 UV photo + 1 white photo, so a scan is 8 photos (4 sides) or 4 photos (2 sides). */
@@ -128,7 +128,7 @@ const f2=(v,n=2)=>v==null||isNaN(v)?'—':(+v).toFixed(n);
 
 /* ---------- data ---------- */
 function demoItems(){
-  const mk=(id,label,ago,pts,quick)=>{const d0=addDays(today(),-ago),b={glow:.31,look:.62,w:18.0};
+  const mk=(id,label,ago,pts,quick)=>{const d0=addDays(today(),-ago),b={glow:1.5,look:.62,w:18.0};
     return {id,label,food:FOOD,demo:true,quick:!!quick,w0:b.w,day0:ds(d0),scans:pts.map(([day,g,l,wl,m])=>({date:ds(addDays(d0,day)),day,glow:b.glow*(1+g/100),look:b.look*(1+l/100),weight:+(b.w*(1-wl/100)).toFixed(1),mold:!!m,sides:[]}))}};
   return [mk('d1','S1',2,[[0,0,0,0],[1,2,-1,1.2],[2,4,-2,2.5]]),
           mk('d2','S2',4,[[0,0,0,0],[1,4,-2,1.5],[2,9,-4,3.1],[3,15,-7,4.8],[4,21,-10,6.6,1]]),
@@ -136,7 +136,7 @@ function demoItems(){
 }
 const ERR0={strawberry:{glow:8,look:4}};
 const LINE0=()=>({uv:{m:null,c:null},white:{m:null,c:null}});
-function fresh(){return {v:6,settings:{cameraId:'',presets:{},rois:clone(ROIS0),err:clone(ERR0),errSource:{},wlimit:{strawberry:null},line:LINE0(),views:{strawberry:4},baseE:null,setupDone:false,photoMode:'research',keepFull:false},items:demoItems(),tests:[]}}
+function fresh(){return {v:8,settings:{cameraId:'',presets:{},rois:clone(ROIS0),err:clone(ERR0),errSource:{},wlimit:{strawberry:null},line:LINE0(),views:{strawberry:4},baseE:null,setupDone:false,photoMode:'research',keepFull:false},items:demoItems(),tests:[]}}
 function migrate(j){
   if(j.v<4){ /* very old data (v1-v3): numbers were measured a different way; keep them but redo setup */
     const s=j.settings||{};s.rois=clone(ROIS0);s.err=clone(ERR0);s.errSource={};s.baseE=null;s.setupDone=false;
@@ -150,10 +150,21 @@ function migrate(j){
     if(s.errBy)s.errBy={strawberry:s.errBy.strawberry};
     s.wlimit={strawberry:(s.wlimit||{}).strawberry??null};
     ['tri','lead','viewsV','sides','noise','baseD','baseA'].forEach(k=>delete s[k]);
-    if(s.rois&&(s.rois.A||s.rois.C)){s.rois={food:s.rois.food||clone(ROIS0.food),B:clone(ROIS0.B),E:clone(ROIS0.E)};s.setupDone=false}
+    if(s.rois&&(s.rois.A||s.rois.C)){s.rois={food:s.rois.food||clone(ROIS0.food),B:clone(ROIS0.B)};s.setupDone=false}
     delete j.migrated;j.v=5}
   if(j.v===5){ /* v5 -> v6 (app version 15): days-left lines replace the Use-first cut-offs */
     const s=j.settings||{};delete s.cut;delete s.tri;s.line=LINE0();j.v=6}
+  if(j.v===6){ /* v6 -> v7 (app version 37): no highlighter. UV glow becomes the berry MGV in the UV photo (it was berry ÷ highlighter), recomputed from the saved berry MGV */
+    const s=j.settings||{};if(s.rois)delete s.rois.E;delete s.baseE;
+    const fix=sd=>{if(sd&&sd.fruitUV!=null){sd.glow=sd.fruitUV;delete sd.E}};
+    (j.tests||[]).forEach(t=>(t.rounds||[]).forEach(r=>{(r.sides||[]).forEach(fix);if(r.sides&&r.sides.length)r.glow=avg(r.sides.map(x=>x.glow))}));
+    (j.items||[]).forEach(it=>{if(it.demo){it.scans.forEach(sc=>sc.glow=sc.glow*60/.31);return}it.scans.forEach(sc=>{(sc.sides||[]).forEach(fix);if(sc.sides&&sc.sides.length&&sc.sides.every(x=>x.fruitUV!=null))sc.glow=avg(sc.sides.map(x=>x.glow))})});
+    j.v=7}
+  if(j.v===7){ /* v7 -> v8 (app version 38): UV glow = berry MGV ÷ gray card MGV in the UV photo. Sides saved without the gray-in-UV number keep their old value and the scan is marked old (*) */
+    const fix=sd=>{if(sd&&sd.fruitUV!=null&&sd.gu>0){sd.glow=sd.fruitUV/sd.gu;return true}return false};
+    (j.tests||[]).forEach(t=>(t.rounds||[]).forEach(r=>{const ok=(r.sides||[]).map(fix);if(r.sides&&r.sides.length){if(ok.every(Boolean))r.glow=avg(r.sides.map(x=>x.glow));else r.old=true}}));
+    (j.items||[]).forEach(it=>{if(it.demo){it.scans.forEach(sc=>sc.glow=sc.glow*1.5/60);return}it.scans.forEach(sc=>{const ok=(sc.sides||[]).map(fix);if(sc.sides&&sc.sides.length&&ok.every(Boolean))sc.glow=avg(sc.sides.map(x=>x.glow));else sc.old=true})});
+    j.v=8}
   return j}
 function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.settings){const old=j.v;const m=migrate(j);if(old!==m.v)try{localStorage.setItem(KEY,JSON.stringify(m))}catch(e){}return m}}catch(e){}return fresh()}
 let S=load();if(!S.settings.photoMode)S.settings.photoMode='research';if(S.settings.keepFull==null)S.settings.keepFull=false;if(!S.tests)S.tests=[];if(!S.settings.line)S.settings.line=LINE0();
@@ -228,7 +239,7 @@ async function startCam(retry){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.isSecureContext){cam.mode='photo';cam.err='Live camera not available here';setMode();msg.textContent='';return false}
   try{stopCam();const id=S.settings.cameraId;const c={audio:false,video:{width:{ideal:1920},height:{ideal:1440}}};
     if(id)c.video.deviceId={exact:id};else c.video.facingMode={ideal:'environment'};
-    const st=await navigator.mediaDevices.getUserMedia(c);cam.track=st.getVideoTracks()[0];cam.caps=cam.track.getCapabilities?cam.track.getCapabilities():{};
+    const st=await navigator.mediaDevices.getUserMedia(c);cam.track=st.getVideoTracks()[0];cam.caps=cam.track.getCapabilities?cam.track.getCapabilities():{};try{S.settings.camInfo={label:cam.track.label,caps:cam.caps,when:new Date().toISOString()};save()}catch(e){}
     video.srcObject=st;video.hidden=false;still.hidden=true;await video.play().catch(()=>{});
     await new Promise(r=>{if(video.videoWidth)return r();video.onloadedmetadata=r;setTimeout(r,2500)});
     cam.mode='live';msg.textContent='';fitBox(video.videoWidth,video.videoHeight);setMode();return true}
@@ -242,7 +253,7 @@ async function backCams(){try{const d=await navigator.mediaDevices.enumerateDevi
 function setMode(){const m=$('#mode');m.textContent=cam.mode==='photo'?'Photo mode':'';m.hidden=!m.textContent}  /* v35: no 'Live camera' chip (it looked like a button and did nothing) */
 const lum=a=>(a[0]+a[1]+a[2])/3;   /* Mean Gray Value (MGV): pixel brightness = (red + green + blue) / 3, averaged; same as ImageJ's default (unweighted) RGB conversion */
 /* swatches: average color inside each small square */
-function measureSwatches(ctx,W,H){const out={},R=S.settings.rois;for(const k of ['B','E']){const r=R[k],half=Math.max(2,Math.round(r.s*W/2)),cx=Math.round(r.x*W),cy=Math.round(r.y*H);
+function measureSwatches(ctx,W,H){const out={},R=S.settings.rois;for(const k of ['B']){const r=R[k],half=Math.max(2,Math.round(r.s*W/2)),cx=Math.round(r.x*W),cy=Math.round(r.y*H);
   const x0=clamp(cx-half,0,W-2),y0=clamp(cy-half,0,H-2),w=Math.max(1,Math.min(2*half,W-x0)),h=Math.max(1,Math.min(2*half,H-y0));
   const d=ctx.getImageData(x0,y0,w,h).data;let a=0,g=0,b=0,mx=0;const n=d.length/4;for(let i=0;i<d.length;i+=4){a+=d[i];g+=d[i+1];b+=d[i+2];const m=Math.max(d[i],d[i+1],d[i+2]);if(m>mx)mx=m}
   out[k]=[a/n,g/n,b/n];out[k+'max']=mx;out[k+'rect']={x:x0,y:y0,w,h}}return out}
@@ -277,6 +288,8 @@ function fruitMask(w){const{w:W,h:H,d}=w.fp,n=W*H,cx=W/2,cy=H/2,R2=(Math.min(W,H
   for(let k=0;k<it;k++){const o=new Uint8Array(n);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;o[i]=m[i]&m[i-1]&m[i+1]&m[i-W]&m[i+W]}m=o}
   return m}
 /* clipped share of the berry-circle pixels (any channel 250+): used to stop over-exposure when locking the camera */
+/* brightness of the brightest 2% of the berry-circle pixels (highest channel), used to set the exposure */
+function topBright(g){const{w:W,h:H,d}=g.fp,cx=W/2,cy=H/2,R2=(Math.min(W,H)/2)**2,hist=new Uint32Array(256);let n=0;for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){if((x-cx)**2+(y-cy)**2>R2)continue;const i=y*W+x;hist[Math.min(255,Math.round(Math.max(d[4*i],d[4*i+1],d[4*i+2])))]++;n++}let a=0;for(let v=255;v>=0;v--){a+=hist[v];if(a>=n*.02)return v}return 0}
 function clipFrac(g){const{w:W,h:H,d}=g.fp,cx=W/2,cy=H/2,R2=(Math.min(W,H)/2)**2;let c=0,n=0;for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){if((x-cx)**2+(y-cy)**2>R2)continue;const i=y*W+x;n++;if(Math.max(d[4*i],d[4*i+1],d[4*i+2])>=250)c++}return n?c/n:0}
 /* berry mask as a black-and-white PNG the same size as the saved photo (white = measured pixels), for the ImageJ check */
 async function maskPng(m,g){const q=g.q,fr=g.fr,c=document.createElement('canvas');c.width=q.w;c.height=q.h;const x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,q.w,q.h);
@@ -288,8 +301,8 @@ function maskPreview(fp,m){const c=document.createElement('canvas');c.width=fp.w
   for(let i=0;i<m.length;i++){if(m[i]){im.data[4*i]=fp.d[4*i];im.data[4*i+1]=fp.d[4*i+1];im.data[4*i+2]=fp.d[4*i+2]}else{const g=(fp.d[4*i]+fp.d[4*i+1]+fp.d[4*i+2])/3*.3;im.data[4*i]=im.data[4*i+1]=im.data[4*i+2]=g}im.data[4*i+3]=255}x.putImageData(im,0,0);return c.toDataURL('image/jpeg',.8)}
 /* one side = one UV photo + one white photo, fruit not moved in between */
 function sideNumbers(food,u,w){const m=fruitMask(w),fu=maskedGray(u.fp,m,true),fw=maskedGray(w.fp,m,false);
-  const E=lum(u.m.E),B=lum(w.m.B);
-  return {glow:fu.gray/Math.max(1,E),look:fw.gray/Math.max(1,B),fruitUV:fu.gray,fruitW:fw.gray,E,B,n:fw.n,
+  const gu=lum(u.m.B),B=lum(w.m.B);  /* v38: same formula for both lights: berry MGV ÷ gray card MGV from the same photo */
+  return {glow:fu.gray/Math.max(1,gu),look:fw.gray/Math.max(1,B),fruitUV:fu.gray,fruitW:fw.gray,gu,B,n:fw.n,
     uvRGB:fu.rgb,wRGB:fw.rgb,Bw:w.m.B,preview:maskPreview(w.fp,m),mask:m}}
 const fmtExp=e=>{const s=e*1e-4;return s>=1?s.toFixed(1)+' s':'1/'+Math.round(1/s)+' s'};
 async function applyPreset(p){if(!cam.track||!p)return;try{await cam.track.applyConstraints({advanced:[p]})}catch(e){}}
@@ -302,14 +315,25 @@ async function lockPreset(kind){
   if(p.exposureMode&&c.iso&&s.iso){p.iso=s.iso;rep.iso='Locked · ISO '+Math.round(s.iso)}else rep.iso='Auto';
   if((c.whiteBalanceMode||[]).includes('manual')&&c.colorTemperature){p.whiteBalanceMode='manual';p.colorTemperature=s.colorTemperature||clamp(5000,c.colorTemperature.min,c.colorTemperature.max);rep.wb='Locked · '+Math.round(p.colorTemperature)+' K'}else rep.wb='Auto · the gray swatch corrects it';
   if((c.focusMode||[]).includes('manual')&&c.focusDistance&&s.focusDistance!=null){p.focusMode='manual';p.focusDistance=s.focusDistance;rep.focus='Locked'}else rep.focus='Auto · fine, only averages are used';
-  await applyPreset(p);
-  if(p.exposureTime&&c.exposureTime){let f=clipFrac(await grab(1)),k=0;while(f>.02&&k<8&&p.exposureTime>c.exposureTime.min){p.exposureTime=Math.max(c.exposureTime.min,p.exposureTime*.7);await applyPreset(p);await sleep(500);f=clipFrac(await grab(1));k++}
-    rep.exposure='Locked · '+fmtExp(p.exposureTime);rep.clip='Berry maxed out: '+(f*100).toFixed(1)+'%'+(f>.02?' (still too bright)':'')}
+  /* v38: the app sets the exposure ITSELF (some phones ignore the auto mode once a lock was used, so "Lock again" changed nothing).
+     Test photos: change the exposure until the brightest 2% of the berry circle reads 200-245 (bright, not maxed out). ISO is raised only if the longest exposure is still too dark. */
+  if(p.exposureMode==='manual'&&c.exposureTime){
+    const E=c.exposureTime,lo=E.min||1,hi=Math.min(E.max||1e4,1000),I=c.iso||null;   /* exposure units: 0.1 ms; longest used 1/10 s */
+    let e=clamp(p.exposureTime||100,lo,hi),iso=I?clamp(p.iso||200,I.min,Math.min(I.max,800)):undefined,v=0,k=0;
+    for(;k<12;k++){const q={exposureMode:'manual',exposureTime:e};if(iso)q.iso=iso;await applyPreset(q);await sleep(700);v=topBright(await grab(1));
+      if(v>=200&&v<=245)break;
+      if(v>245){if(e<=lo){if(iso&&iso>I.min){iso=Math.max(I.min,iso/2);continue}break}e=Math.max(lo,e*(v>=254?.45:.8))}
+      else{const f=Math.min(4,232/Math.max(v,8));if(e>=hi){if(iso&&iso<Math.min(I.max,800)){iso=Math.min(Math.min(I.max,800),iso*2);continue}break}e=Math.min(hi,e*f)}}
+    p.exposureTime=e;if(iso)p.iso=iso;await applyPreset(p);await sleep(500);const g=await grab(1),f=clipFrac(g);v=topBright(g);
+    rep.exposure='Locked · '+fmtExp(e);if(iso)rep.iso='Locked · ISO '+Math.round(iso);
+    rep.clip='Berry brightest 2%: '+v.toFixed(0)+(v>245?' (too bright)':v<200?' (dim)':' ✓')+' · maxed out '+(f*100).toFixed(1)+'% · '+(k+1)+' test photos'}
+  else await applyPreset(p);
   S.settings.presets[kind]={p,rep};save();return rep}
 const sameLocks=()=>{const u=(S.settings.presets.uv||{}).p,w=(S.settings.presets.white||{}).p;return !!(u&&w&&u.exposureTime&&u.exposureTime===w.exposureTime&&u.iso===w.iso)};
 const SAME_WARN='<p class="small" style="color:var(--bad)"><b>UV and white settings are the same.</b> Lock UV with the UV light on, and white with the white light on.</p>';
-function uvChecks(u,fp){const E=lum(u.m.E),G=lum(u.m.B),base=S.settings.baseE,bG=S.settings.baseBU;
-  return [['UV is on (highlighter glows)',E>40],['No light leak (gray swatch in the UV photo as dark as at setup)',bG!=null?G<=bG*1.5+4:null],['UV level steady vs setup',base?Math.abs(E-base)/base<.25:null],['Highlighter not too bright',(u.m.Emax||0)<250]]}
+const GRAY_OK=g=>g!=null&&g>=20&&g<=220;
+function uvChecks(u,fp){const G=lum(u.m.B),bG=S.settings.baseBU;
+  return [['Gray card readable under UV (20 to 220)',GRAY_OK(G)],['UV light same as setup (gray card within 15%)',bG?Math.abs(G-bG)/bG<.15:null]]}
 function whiteChecks(w){return [['White is on',lum(w.m.B)>40],['Not washed out (gray swatch below 250)',(w.m.Bmax||0)<250]]}
 async function wake(){try{if(navigator.wakeLock)await navigator.wakeLock.request('screen')}catch(e){}}
 
@@ -440,12 +464,13 @@ function vHow(){const N=viewsFor(FOOD);
   const c=(t,b)=>`<div class="card"><b>${t}</b><p class="small" style="margin:4px 0 0">${b}</p></div>`;
   app.innerHTML=`<h1>Help</h1>
   ${c('Scan','Berry on its side, tip at the door mark. 1 UV + 1 white photo. Roll a quarter turn. '+N+' sides.')}
-  ${c('Numbers','MGV = average of (R+G+B)÷3 over the berry (same as ImageJ). <b>UV glow</b> = berry ÷ highlighter. <b>White brightness</b> = berry ÷ gray card.')}
+  ${c('Numbers','MGV = average of (R+G+B)÷3 over the berry (same as ImageJ). <b>UV glow</b> = berry ÷ gray card in the UV photo. <b>White brightness</b> = berry ÷ gray card in the white photo. The gray card cancels changes in the light.')}
   ${c('Berry pixels','Found by red color in the white photo. Floor, green top, seeds, glare and the edge are left out.')}
   ${c('Days left','days left = m × UV glow + c (line from the build batch). 0–1 Use first · 2–3 Use soon · 4+ Can wait.')}
   ${c('Past best','First of: visual quality score 3, weight-loss limit, mold.')}
   ${c('Measurement error','Repeatability test: same side, put back 5 times. (biggest − smallest) ÷ average × 100. Goal 5% or less.')}
-  ${c('ImageJ check','Each export has the swatch box numbers and a berry mask. Steps in IMAGEJ_CHECK.txt inside the zip.')}`;setDock('')}
+  ${c('Leaves','Fold the leaves back toward the stem before each photo, so they don\'t cover the berry.')}
+  ${c('ImageJ check','Each export has the gray card box numbers and a berry mask. Steps in IMAGEJ_CHECK.txt inside the zip.')}`;setDock('')}
 
 /* ---------- setup ---------- */
 const SETUP_N=6;
@@ -458,8 +483,8 @@ async function vSetup(){
     app.innerHTML=`<h1>Your setup</h1>${sameLocks()?SAME_WARN:''}<div data-cam></div>
     ${part(1,'Camera',`<span id="camName">${S.settings.cameraId?'Saved camera':'Phone default back camera'}</span>`,'Change')}
     ${part(2,'Box and phone line-up','Phone against the two stops, red + on the floor cross.','Check')}
-    ${part(3,'Circle and swatches',`<div class="chk"><span>Berry circle</span><span>${roiTxt('food')}</span></div><div class="chk"><span>Gray</span><span>${roiTxt('B')}</span></div><div class="chk"><span>Highlighter</span><span>${roiTxt('E')}</span></div>`,'Change')}
-    ${part(4,'UV camera settings',P.uv?repHtml(P.uv.rep)+`<div class="chk"><span>Highlighter MGV at setup</span><span class="num">${S.settings.baseE!=null?S.settings.baseE.toFixed(0):'—'}</span></div>`:'<span class="mute">Not locked yet</span>','Lock again')}
+    ${part(3,'Circle and gray card',`<div class="chk"><span>Berry circle</span><span>${roiTxt('food')}</span></div><div class="chk"><span>Gray card</span><span>${roiTxt('B')}</span></div>`,'Change')}
+    ${part(4,'UV camera settings',P.uv?repHtml(P.uv.rep)+grayUvHtml(S.settings.baseBU):'<span class="mute">Not locked yet</span>','Lock again')}
     ${part(5,'White-light camera settings',P.white?repHtml(P.white.rep):'<span class="mute">Not locked yet</span>','Lock again')}
     <button class="btn alt" id="redo" style="margin-top:6px">Redo whole setup</button>`;
     mountCam();liveWhite();
@@ -479,14 +504,14 @@ async function vSetup(){
     setDock(`<button class="btn" id="n">Next</button>`);on('n',()=>go('setup',{step:ctx.single?0:2},false));
   }
   if(st===2){
-    app.innerHTML=`${stepBar(2,SETUP_N)}<h1>Line up the phone</h1><ol class="list"><li>Gray card and highlighter in their pockets. Lid on.</li><li>Switch on <b>WHITE</b>, door closed.</li><li>Phone screen-up, top toward the door. Slide it until the <b>red +</b> sits on the floor cross.</li><li>Drop both stops against the phone. Don't move them again.</li></ol><div data-cam></div>`;
+    app.innerHTML=`${stepBar(2,SETUP_N)}<h1>Line up the phone</h1><ol class="list"><li>Gray card in its pocket. Lid on.</li><li>Switch on <b>WHITE</b>, door closed.</li><li>Phone screen-up, top toward the door. Slide it until the <b>red +</b> sits on the floor cross.</li><li>Drop both stops against the phone. Don't move them again.</li></ol><div data-cam></div>`;
     mountCam();if(cam.mode==='live'&&!cam.track)await startCam();
     drawOv();setDock(`<button class="btn" id="n">The phone is lined up</button>`);on('n',()=>go('setup',{step:ctx.single?0:3},false));
   }
   if(st===3){
     let i=Math.min(ctx.i||0,MARK_ORDER.length-1);const last=()=>i===MARK_ORDER.length-1;
     const hint=k=>k==='food'?'Put the round <b>yellow</b> box on the <b>engraved circle</b> and make it just cover the circle.':`Put the <b>yellow</b> box on the <b>${ROI_NAME[k]}</b> swatch. Make it a little smaller than the swatch so it sits fully <b>inside</b> it (no floor or edge).`;
-    app.innerHTML=`${stepBar(3,SETUP_N)}<h1>Mark the circle and the swatches</h1>
+    app.innerHTML=`${stepBar(3,SETUP_N)}<h1>Mark the circle and the gray card</h1>
     <p class="small mute" id="markN" style="margin:0"></p><p id="markT" style="margin:2px 0 6px"></p>
     <p class="small mute" style="margin:0 0 4px">Drag the yellow box to move it · drag outside it to pan · pinch to resize · tap a spot to jump the box there.</p>
     <div data-cam></div>
@@ -522,7 +547,10 @@ async function vSetup(){
     setDock(`<button class="btn alt" id="lk">${pr?'Lock again':'Lock settings'}</button><button class="btn" id="n" ${pr||cam.mode!=='live'?'':'disabled'}>Next</button>`,true);
     on('lk',async()=>{const b=$('#lk');if(cam.mode!=='live'){$('#rep').innerHTML='<p class="small">Photo mode: the phone sets these itself. The swatches correct brightness.</p>';$('#n').disabled=false;return}
       b.disabled=true;b.textContent='Adjusting…';b.classList.add('pulse');const rep=await lockPreset(kind);let extra='';
-      if(isUV){await sleep(400);const g=await grab(4);S.settings.baseE=lum(g.m.E);S.settings.baseBU=lum(g.m.B);save();extra=`<div class="chk"><span>Highlighter MGV (saved as baseline)</span><span class="num">${g.m.E?lum(g.m.E).toFixed(0):'—'}</span></div>${(g.m.Emax||0)>=250?'<p class="small" style="color:var(--bad)">Highlighter maxed out: use a lighter stroke, then lock again.</p>':''}`}
+      await sleep(400);const g=await grab(4),G=lum(g.m.B);if(isUV){S.settings.baseBU=G;delete S.settings.baseE;save();extra=grayUvHtml(G)}
+      /* v38: keep the photo taken right after locking (Setup_UV_… / Setup_W_…), for the export and for Claude's review */
+      try{const now=new Date(),date=ds(now),time=now.toTimeString().slice(0,8),nm='Setup_'+(isUV?'UV':'W')+'_'+date+'_'+time.replace(/:/g,'')+'.jpg',sw=g.m.Brect&&g.q?{x:g.m.Brect.x-g.q.x,y:g.m.Brect.y-g.q.y,w:g.m.Brect.w,h:g.m.Brect.h}:null;
+        await putPhotos([{id:'setup|'+nm,itemId:'setup',label:'Setup',food:FOOD,date,day:'',side:'',kind:isUV?'uv':'white',name:nm,blob:g.blob,size:g.blob.size,thumb:g.thumb,exported:false,meta:{time:time.slice(0,5),sw,cameraMode:cam.mode,settings:rep,swatchGray:G,checks:'setup lock'}}]);extra+='<p class="small mute">Photo saved: '+nm+'</p>'}catch(e){}
       b.classList.remove('pulse');b.disabled=false;b.textContent='Lock again';$('#rep').innerHTML=repHtml(rep)+extra+(!isUV&&sameLocks()?SAME_WARN:'');$('#n').disabled=false});
     on('n',()=>go('setup',{step:ctx.single?0:st+1},false));
   }
@@ -533,7 +561,8 @@ async function vSetup(){
     setDock(`<button class="btn alt" id="h">Home</button><button class="btn" id="n">Repeatability test</button>`,true);on('h',()=>{stack=[];go('home',{},false)});on('n',()=>{stack=[['home',{}]];go('putback',{},false)});
   }
 }
-function repHtml(r){return [['Exposure',r.exposure],['ISO',r.iso],['White balance',r.wb],['Focus',r.focus]].map(([a,b])=>`<div class="chk"><span>${a}</span><span class="${/^Locked/.test(b)?'pass':'na'}">${esc(b)}</span></div>`).join('')}
+function grayUvHtml(G){const ok=GRAY_OK(G);return `<div class="chk"><span>Gray card under UV</span><span class="${ok?'pass':'fail'}">${G!=null?G.toFixed(0):'—'} ${ok?'✓':'✗'}</span></div>${ok||G==null?'':`<p class="small" style="color:var(--bad)">${G<20?'Too dark':'Too bright'} to be the UV ruler. Export settings and send them to Claude.</p>`}`}
+function repHtml(r){return [['Exposure',r.exposure],['ISO',r.iso],['White balance',r.wb],['Focus',r.focus]].concat(r.clip?[['Brightness',r.clip]]:[]).map(([a,b])=>`<div class="chk"><span>${a}</span><span class="${/^Locked|✓/.test(b)?'pass':/too bright|dim/.test(b)?'fail':'na'}">${esc(b)}</span></div>`).join('')}
 
 /* ---------- new item ---------- */
 function vNew(){
@@ -549,7 +578,7 @@ function vNew(){
 }
 
 /* ---------- scan: place, then for each side a UV photo and a white photo ---------- */
-const placeText=()=>'lay it <b>on its side</b> in the circle, <b>tip at the door mark</b>.';
+const placeText=()=>'fold the leaves back, lay it <b>on its side</b> in the circle, <b>tip at the door mark</b>.';
 const turnText=(food,k,N)=>N===2?'<b>Roll it half a turn</b> like a pencil, tip at the door mark.':'<b>Roll it a quarter turn</b> like a pencil, tip at the door mark.';
 function vScan(){
   const W=ctx.putback?S.tests.find(t=>t.id===ctx.putback):null;
@@ -581,7 +610,7 @@ function vScan(){
     const sn=sideNumbers(food,cur.uv,cur.white),ok=sn.n>=40;cur.sn=sn;
     app.innerHTML=`${head}<h1>${N>1?'Side '+si+' measured':'Measured'}</h1><div class="thumbs"><img src="${sn.preview}" alt="Fruit pixels used (bright) and left out (dark)"><img src="${cur.uv.thumb}" alt="UV photo"></div>
      <p class="small mute">Bright = measured berry pixels.</p>
-     <div class="card"><div class="chk"><span>Berry found</span><span class="${ok?'pass':'fail'}">${ok?sn.n+' points':'Not found'}</span></div><div class="chk"><span>UV glow (berry ÷ highlighter)</span><span class="num">${f2(sn.glow,4)}</span></div><div class="chk"><span>White-light brightness (berry ÷ gray swatch)</span><span class="num">${f2(sn.look,4)}</span></div></div>
+     <div class="card"><div class="chk"><span>Berry found</span><span class="${ok?'pass':'fail'}">${ok?sn.n+' points':'Not found'}</span></div><div class="chk"><span>UV glow (berry ÷ gray card)</span><span class="num">${f2(sn.glow,4)}</span></div><div class="chk"><span>White-light brightness (berry ÷ gray swatch)</span><span class="num">${f2(sn.look,4)}</span></div></div>
      ${si<N?`<div class="note">Switch on <b>WHITE</b>, open the door. ${turnText(food,si+1,N)} Close the door.</div><div data-cam></div>`:'<div class="note">Done. Lights off.</div>'}`;
     if(si<N){mountCam();liveWhite()}
     setDock(`<button class="btn alt" id="redo">Redo this side</button><button class="btn" id="n">${si<N?'Rolled it · next side':'Finish'}</button>`,true);
@@ -605,16 +634,16 @@ async function finishScan(W,it,food){
   const sides=ctx.sides,glow=avg(sides.map(s=>s.sn.glow)),look=avg(sides.map(s=>s.sn.look));
   const date=ds(today()),time=new Date().toTimeString().slice(0,5);
   const allCk=sides.flatMap(s=>s.checks),checks=sides.map((s,i)=>'side'+(i+1)+': '+s.checks.map(([t,o])=>t+' '+(o===null?'n/a':o?'pass':'check')).join('; ')).join(' | ');
-  const sideRows=sides.map((s,i)=>({tick:s.tick,view:viewName(food,i+1,sides.length),glow:s.sn.glow,look:s.sn.look,fruitUV:s.sn.fruitUV,fruitW:s.sn.fruitW,E:s.sn.E,B:s.sn.B,n:s.sn.n,uvRGB:s.sn.uvRGB,wRGB:s.sn.wRGB}));
+  const sideRows=sides.map((s,i)=>({tick:s.tick,view:viewName(food,i+1,sides.length),glow:s.sn.glow,look:s.sn.look,fruitUV:s.sn.fruitUV,fruitW:s.sn.fruitW,gu:s.sn.gu,B:s.sn.B,n:s.sn.n,uvRGB:s.sn.uvRGB,wRGB:s.sn.wRGB}));
   let item=it,prefix,day;
   if(W){prefix='PutBack_'+safe(W.label)+'_R'+(W.rounds.length+1);day=0}
   else{if(!item){item={id:'i'+Date.now(),label:ctx.newItem.label,food,quick:!!ctx.newItem.quick,w0:ctx.newItem.w0||null,demo:false,day0:date,scans:[]};S.items.push(item)}day=dayDiff(item.day0,date);prefix='Day'+pad(day)+'_'+safe(item.label)}
   const keep=S.settings.photoMode==='research'||S.settings.keepFull||!!W,taken=new Set((await allPhotos()).map(p=>p.name.replace(/\.\w+$/,''))),names=[],recs=[],ownerId=W?'pb_'+W.id:item.id;
   const masks=keep?await Promise.all(sides.map(s=>s.sn.mask&&s.white&&s.white.q?maskPng(s.sn.mask,s.white):null)):[];
   sides.forEach((s,i)=>{let maskName='';for(const [k,kind] of [['white','W'],['uv','UV']]){if(!keep&&!(i===0&&k==='white'))continue;const g=s[k];let base=prefix+'_S'+(i+1)+'_'+kind,nm=base,j=2;while(taken.has(nm))nm=base+'_'+(j++);taken.add(nm);nm+='.'+extOf(g.blob);names.push(nm);
-    if(k==='white'&&masks[i])maskName=nm.replace(/\.\w+$/,'_mask.png');const swr=g.m&&g.m[(k==='uv'?'E':'B')+'rect'],sw=swr&&g.q?{x:swr.x-g.q.x,y:swr.y-g.q.y,w:swr.w,h:swr.h}:null;
+    if(k==='white'&&masks[i])maskName=nm.replace(/\.\w+$/,'_mask.png');const swr=g.m&&g.m.Brect,sw=swr&&g.q?{x:swr.x-g.q.x,y:swr.y-g.q.y,w:swr.w,h:swr.h}:null;
     const isUV=k==='uv';recs.push({id:ownerId+'|'+nm,itemId:ownerId,label:W?W.label:item.label,food,date,day,side:i+1,kind,name:nm,blob:keep?g.blob:null,size:g.blob.size,thumb:g.thumb,exported:false,
-      mask:k==='white'&&keep?masks[i]||null:null,meta:{time,sw,maskName,cameraMode:cam.mode,settings:cam.mode==='live'&&S.settings.presets[k]?S.settings.presets[k].rep:null,fruitGray:isUV?s.sn.fruitUV:s.sn.fruitW,swatchGray:isUV?s.sn.E:s.sn.B,value:isUV?s.sn.glow:s.sn.look,n:s.sn.n,checks:s.checks.map(([t,o])=>t+' '+(o===null?'n/a':o?'pass':'check')).join('; ')}})}});
+      mask:k==='white'&&keep?masks[i]||null:null,meta:{time,sw,maskName,cameraMode:cam.mode,settings:cam.mode==='live'&&S.settings.presets[k]?S.settings.presets[k].rep:null,fruitGray:isUV?s.sn.fruitUV:s.sn.fruitW,swatchGray:isUV?s.sn.gu:s.sn.B,value:isUV?s.sn.glow:s.sn.look,n:s.sn.n,checks:s.checks.map(([t,o])=>t+' '+(o===null?'n/a':o?'pass':'check')).join('; ')}})}});
   if(!W&&keep){const tiles=sides.map(s=>s.white&&s.white.tile).filter(Boolean);
     if(tiles.length){const sz=600,cols=tiles.length>1?2:1,rows=Math.ceil(tiles.length/cols),c=document.createElement('canvas');c.width=cols*sz;c.height=rows*sz;const x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);
       tiles.forEach((t,i)=>x.drawImage(t,(i%cols)*sz,Math.floor(i/cols)*sz,sz,sz));const sb=await new Promise(res=>c.toBlob(res,'image/jpeg',.85));
@@ -698,7 +727,7 @@ function vPutBack(){
   app.innerHTML=`<h1>${same?'Repeatability':'4-side test'} · ${esc(t.label)}</h1><p class="mute">${nice(t.date)} · ${n} of 5 rounds</p>
   ${ctx.justDone&&n<5?`<div class="note">Saved. Take the berry out, then put it back${same?' same side up':''}.</div>`:''}
   <div class="card"><table><thead><tr><th>Round</th><th>UV glow</th><th>White</th><th></th></tr></thead><tbody>${t.rounds.map((r,i)=>`<tr><td>${i+1}</td><td class="num">${r.glow.toFixed(4)}</td><td class="num">${r.look.toFixed(4)}</td><td><button class="btn danger" data-delr="${i}" style="min-height:34px;width:auto;padding:0 10px;font-size:13px" aria-label="Delete round ${i+1}">Delete</button></td></tr>`).join('')||'<tr><td colspan="4" class="mute">No rounds yet</td></tr>'}</tbody></table></div>
-  ${n>=3?`<div class="card"><b>Measurement error</b><table><thead><tr><th></th><th>UV</th><th>White</th></tr></thead><tbody>${keys.map(k=>w[k]?`<tr><td>${same?'Same side':k+' sides'}</td><td class="num">${w[k].glow.toFixed(1)}%</td><td class="num">${w[k].look.toFixed(1)}%</td></tr>`:'').join('')}</tbody></table>
+  ${n>=3?`<div class="card"><b>Measurement error</b><table><thead><tr><th></th><th>UV</th><th>White</th></tr></thead><tbody>${keys.map(k=>w[k]?`<tr><td>${same?'Same side':k+' sides'}</td><td class="num">${w[k].glow.toFixed(4)}%</td><td class="num">${w[k].look.toFixed(1)}%</td></tr>`:'').join('')}</tbody></table>
    <p class="small mute">Goal: UV 5% or less.</p>${n<5?'<p class="small" style="color:var(--warn)">Finish 5 rounds.</p>':`<div class="seg" style="grid-template-columns:repeat(${keys.length},1fr);margin-top:6px">${keys.map(k=>`<button data-use="${k}">Use${keys.length>1?' '+k+' sides':''}</button>`).join('')}</div>`}</div>`:''}
   ${S.settings.errSource[t.food]?`<p class="small mute">In use: ${esc(S.settings.errSource[t.food])}</p>`:''}
   <button class="btn danger" id="delT" style="margin-top:10px">Delete this test</button>`;
@@ -708,7 +737,7 @@ function vPutBack(){
       d.querySelector('#yes').onclick=async()=>{await delPhotos(await pbPhotoIds(r.photos||[]));t.rounds.splice(k,1);save();close();ctx.justDone=false;vPutBack()}})});
   on('delT',()=>sheet(`<h2>Delete this test?</h2><p class="mute">All rounds and photos are removed. A measurement error already in use stays.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Delete</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
     d.querySelector('#yes').onclick=async()=>{await delPhotos(await pbPhotoIds(null));S.tests=S.tests.filter(x=>x!==t);save();close();stack=[['home',{}]];go('putback',{},false)}}));
-  app.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{const k=+b.dataset.use,v=w[k];if(n<5||!v)return;S.settings.err[t.food]={glow:Math.max(.5,+v.glow.toFixed(1)),look:Math.max(.5,+v.look.toFixed(1))};
+  app.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{const k=+b.dataset.use,v=w[k];if(n<5||!v)return;S.settings.err[t.food]={glow:Math.max(.5,+v.glow.toFixed(4)),look:Math.max(.5,+v.look.toFixed(1))};
     if(!same)S.settings.views[t.food]=k;S.settings.errSource[t.food]=`${same?'repeatability test':'4-side test'} ${t.label}, ${n} rounds (${nice(t.date)})`;save();vPutBack()});
   setDock(n<5?`<button class="btn" id="nx">Start round ${n+1}</button>`:`<button class="btn" id="hm">Done</button>`);
   on('nx',()=>go('scan',{putback:t.id,step:0}));on('hm',()=>{stack=[];go('home',{},false)});
@@ -716,10 +745,10 @@ function vPutBack(){
 
 /* ---------- data ---------- */
 const dl1=p=>p?(p.d>=4?'4+':String(p.d)):'';
-function csv(){const r=[['label','food','example','date','day','sides','uv_glow','white_brightness','uv_glow_s1','uv_glow_s2','uv_glow_s3','uv_glow_s4','white_s1','white_s2','white_s3','white_s4','fruit_uv_R','fruit_uv_G','fruit_uv_B','fruit_white_R','fruit_white_G','fruit_white_B','weight_g','weight_loss_pct','mold','room_c','one_scan','uv_days_left_pred','white_days_left_pred','time','photos','checks']];
+function csv(){const r=[['label','food','example','date','day','sides','uv_glow','white_brightness','uv_glow_s1','uv_glow_s2','uv_glow_s3','uv_glow_s4','white_s1','white_s2','white_s3','white_s4','fruit_uv_R','fruit_uv_G','fruit_uv_B','fruit_white_R','fruit_white_G','fruit_white_B','weight_g','weight_loss_pct','mold','room_c','one_scan','uv_days_left_pred','white_days_left_pred','time','photos','checks','uv_glow_vs_day1','gray_card_mgv_uv']];
   S.items.forEach(it=>{it.scans.forEach((s,si)=>{const sd=s.sides||[],g=i=>sd[i]?sd[i].glow.toFixed(5):'',l=i=>sd[i]?sd[i].look.toFixed(5):'',q=it.quick&&si===0;
     const rgb=(key,j)=>{const v=sd.filter(x=>x[key]).map(x=>x[key][j]);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(2):''};
-    r.push([cell(it.label),it.food,it.demo?1:0,s.date,s.day,sd.length,s.glow.toFixed(5),s.look.toFixed(5),g(0),g(1),g(2),g(3),l(0),l(1),l(2),l(3),rgb('uvRGB',0),rgb('uvRGB',1),rgb('uvRGB',2),rgb('wRGB',0),rgb('wRGB',1),rgb('wRGB',2),s.weight??'',(()=>{const wl=weightLoss(it,s);return wl==null?'':wl.toFixed(2)})(),s.mold?1:0,s.room??'',it.quick?1:0,q?dl1(predict('uv',s.glow)):'',q?dl1(predict('white',s.look)):'',cell(s.time||''),cell((s.photos||[]).join(' ')),cell(s.checks||'')])})});return r.map(x=>x.join(',')).join('\n')}
+    r.push([cell(it.label),it.food,it.demo?1:0,s.date,s.day,sd.length,s.glow.toFixed(5),s.look.toFixed(5),g(0),g(1),g(2),g(3),l(0),l(1),l(2),l(3),rgb('uvRGB',0),rgb('uvRGB',1),rgb('uvRGB',2),rgb('wRGB',0),rgb('wRGB',1),rgb('wRGB',2),s.weight??'',(()=>{const wl=weightLoss(it,s);return wl==null?'':wl.toFixed(2)})(),s.mold?1:0,s.room??'',it.quick?1:0,q?dl1(predict('uv',s.glow)):'',q?dl1(predict('white',s.look)):'',cell(s.time||''),cell((s.photos||[]).join(' ')),cell(s.checks||''),it.scans[0]&&it.scans[0].glow?(s.glow/it.scans[0].glow).toFixed(4):'',(()=>{const v=sd.filter(x=>x.gu!=null).map(x=>x.gu);return v.length?avg(v).toFixed(2):''})()])})});return r.map(x=>x.join(',')).join('\n')}
 /* Past best (Option D) = the EARLIEST of: blind self-score of 3 or more, weight loss reaching the limit, first mold */
 function realLeft(it){const pb=pastBest(it),last=it.scans.length?it.scans[it.scans.length-1].day:0;if(pb.day!=null)return Math.min(4,pb.day);return last>=4?4:null}
 function weightLoss(it,s){const w0=it.w0||(it.scans.find(x=>x.weight>0)||{}).weight;return w0&&s.weight>0?(w0-s.weight)/w0*100:null}
@@ -733,13 +762,33 @@ function pastBestCsv(){const r=[['label','food','past_best_day','triggered_by','
     const pu=it.quick?predict('uv',(it.scans[0]||{}).glow):null,pw=it.quick?predict('white',(it.scans[0]||{}).look):null,rl=it.quick?realLeft(it):null;r.push([cell(it.label),it.food,b.day??'',cell(b.by),b.byScore??'',b.byWeight??'',b.byMold??'',b.lim??'',n,it.quick?1:0,dl1(pu),dl1(pw),rl==null?'':(rl>=4?'4+':rl),pu&&rl!=null?Math.abs(pu.d-rl):'',pw&&rl!=null?Math.abs(pw.d-rl):'',(()=>{const ds=[b.byScore,b.byMold].filter(x=>x!=null);if(!ds.length)return'';const d=Math.min(...ds),sc=it.scans.find(x=>x.day===d);const wl=sc?weightLoss(it,sc):null;return wl==null?'':wl.toFixed(2)})()])});return r.map(x=>x.join(',')).join('\n')}
 function blindCsv(){const B=S.blind||{scores:{},meta:{},codes:{}},r=[['code','label','food','day','score','re_score']];
   Object.entries(B.scores||{}).forEach(([id,v])=>{const m=B.meta[id]||{},it=S.items.find(i=>i.id===m.itemId)||{};r.push([B.codes[id]||'',cell(it.label||''),m.food||'',m.day??'',v.a,v.b??''])});return r.map(x=>x.join(',')).join('\n')}
-function putBackCsv(){const r=[['test','food','date','round','time','side','side_name','uv_glow','white_brightness','fruit_mgv_uv','fruit_mgv_white','highlighter_mgv','gray_card_mgv','fruit_points']];
-  S.tests.forEach(t=>t.rounds.forEach((rd,i)=>rd.sides.forEach((s,j)=>r.push([cell(t.label),t.food,t.date,i+1,rd.time,j+1,cell(s.view||''),s.glow.toFixed(5),s.look.toFixed(5),s.fruitUV.toFixed(2),s.fruitW.toFixed(2),s.E.toFixed(2),s.B.toFixed(2),s.n]))));return r.map(x=>x.join(',')).join('\n')}
+function putBackCsv(){const r=[['test','food','date','round','time','side','side_name','uv_glow','white_brightness','fruit_mgv_uv','fruit_mgv_white','gray_card_mgv_uv','gray_card_mgv_white','fruit_points']];
+  S.tests.forEach(t=>t.rounds.forEach((rd,i)=>rd.sides.forEach((s,j)=>r.push([cell(t.label),t.food,t.date,i+1,rd.time,j+1,cell(s.view||''),s.glow.toFixed(5),s.look.toFixed(5),s.fruitUV.toFixed(2),s.fruitW.toFixed(2),s.gu!=null?s.gu.toFixed(2):'',s.B.toFixed(2),s.n]))));return r.map(x=>x.join(',')).join('\n')}
 function dl(text,name){saveFile(new Blob([text],{type:'text/csv'}),name).then(r=>{const el=$('#cpMsg');if(el)el.textContent=r==='shared'?'Shared.':r==='downloaded'?'Saved to Downloads.':r==='cancelled'?'':'Could not save here.'});return true}
+/* v37: one zip with everything, for review by Claude: settings, camera details, all numbers, all CSVs and (optionally) all full photos + masks */
+async function exportAll(withPhotos,info){info.textContent='Packing…';const now=new Date(),stamp=ds(now)+'_'+pad(now.getHours())+pad(now.getMinutes()),folder='FreshLight_'+(withPhotos?'ALL_':'SETTINGS_')+stamp+'/',files=[],add=(n,t)=>files.push({name:folder+n,data:typeof t==='string'?txt(t):t});
+  let live=null;try{live=cam.track&&cam.track.getSettings?cam.track.getSettings():null}catch(e){}
+  const P=S.settings.presets||{},R=S.settings.rois||{},pc=v=>v==null?'—':(v*100).toFixed(1)+'%',rep=k=>P[k]?Object.entries(P[k].rep).map(([a,b])=>'  '+a+': '+b).join('\n')+'\n  raw: '+JSON.stringify(P[k].p):'  not locked';
+  const all=await allPhotos(),ph=all.filter(isPhoto);
+  add('SETTINGS.txt',['FreshLight settings export','App version '+APP_VERSION+' · exported '+now.toString(),'Phone: '+navigator.userAgent,'Screen: '+screen.width+'×'+screen.height+' · camera mode: '+cam.mode,'',
+    'Camera: '+((S.settings.camInfo||{}).label||S.settings.cameraId||'default'),'Setup done: '+!!S.settings.setupDone,'',
+    'Berry circle: x '+pc((R.food||{}).x)+', y '+pc((R.food||{}).y)+', size '+pc((R.food||{}).s),'Gray card box: x '+pc((R.B||{}).x)+', y '+pc((R.B||{}).y)+', size '+pc((R.B||{}).s),'',
+    'UV lock:',rep('uv'),'Gray card under UV at setup: '+(S.settings.baseBU!=null?S.settings.baseBU.toFixed(1):'—'),'','White lock:',rep('white'),'Same UV and white locks: '+sameLocks(),'',
+    'Sides per scan: '+viewsFor(FOOD)+' · mode: '+S.settings.photoMode,'Error %: '+JSON.stringify(S.settings.err),'Weight-loss limit: '+JSON.stringify(S.settings.wlimit),'Days-left lines: '+JSON.stringify(S.settings.line),'',
+    'Berries: '+S.items.length+' · scans: '+S.items.reduce((a,i)=>a+i.scans.length,0)+' · repeatability tests: '+S.tests.length,'Photos: '+ph.length+' ('+ph.filter(p=>p.blob).length+' full)'+(withPhotos?'':' · not included in this export'),''].join('\n'));
+  add('settings.json',JSON.stringify({appVersion:APP_VERSION,exported:now.toISOString(),userAgent:navigator.userAgent,cameraMode:cam.mode,liveCameraSettings:live,settings:S.settings},null,1));
+  add('app_data.json',JSON.stringify(S,null,1));
+  add('scans.csv',csv());add('repeatability.csv',putBackCsv());add('pastbest.csv',pastBestCsv());add('blindscores.csv',blindCsv());
+  add('photos_metadata.csv',[META_H.concat(['full_photo_in_phone','exported_before']).join(','),...ph.map(p=>metaRow(p)+','+(p.blob?1:0)+','+(p.exported?1:0))].join('\n'));
+  if(withPhotos){const list=ph.filter(p=>p.blob);let i=0;for(const p of list){i++;if(i%10===0)info.textContent='Packing photo '+i+' of '+list.length+'…';add('photos/'+p.name,new Uint8Array(await p.blob.arrayBuffer()));if(p.mask&&p.meta&&p.meta.maskName)add('photos/'+p.meta.maskName,new Uint8Array(await p.mask.arrayBuffer()))}add('photos/IMAGEJ_CHECK.txt',IJ_HOW)}
+  info.textContent='';const zip=makeZip(files),name=folder.slice(0,-1)+'.zip';
+  offer('Export ready',[{label:'Save '+name,name,blob:zip}],'Pick Drive → folder "FreshLight data". Then tell Claude.')}
 function vData(){
   const w=S.settings.err,LN=S.settings.line,nScans=S.items.reduce((a,i)=>a+i.scans.length,0);
   const det=(t,body)=>`<details class="card"><summary><b>${t}</b></summary><div style="margin-top:8px">${body}</div></details>`;
   app.innerHTML=`<h1>Data</h1>
+  <div class="card"><b>Send to Claude</b><p class="small mute" style="margin:2px 0 8px">One zip → Drive folder “FreshLight data”.</p>
+   <div class="grid2"><button class="btn" id="eaA">Everything + photos</button><button class="btn alt" id="eaS">Settings + numbers</button></div><p class="small" id="eaMsg"></p></div>
   <div class="card"><b>Share</b><p class="small mute" style="margin:2px 0 8px">Pick Drive → folder “FreshLight data”.</p>
    <div class="grid2"><button class="btn" id="exT">Today's photos</button><button class="btn alt" id="exN">All new photos</button></div>
    <div class="grid2" style="margin-top:8px"><button class="btn alt" id="dlc">Scans CSV</button><button class="btn alt" id="dlw">Repeatability CSV</button><button class="btn alt" id="dlp">Past-best CSV</button><button class="btn alt" id="dlb">Blind scores CSV</button></div>
@@ -759,6 +808,7 @@ function vData(){
    <label class="f" for="imp">Restore from a scans CSV</label><textarea id="imp"></textarea><button class="btn alt" id="im" style="margin-top:8px">Restore</button>
    <div class="grid2" style="margin-top:10px"><button class="btn alt" id="dm">${S.items.some(i=>i.demo)?'Delete examples':'Load examples'}</button><button class="btn danger" id="wipe">Delete all data</button></div>`)}
   <p class="small mute">${S.items.length} berries · ${nScans} scans · ${S.tests.length} tests · data stays on this phone.</p>`;
+  on('eaA',()=>exportAll(true,$('#eaMsg')));on('eaS',()=>exportAll(false,$('#eaMsg')));
   on('dlc',()=>{$('#cpMsg').textContent=dl(csv(),'freshlight-scans-'+ds(today())+'.csv')?'':''});
   on('bs',()=>go('blind',{}));
   on('dlp',()=>{$('#cpMsg').textContent=dl(pastBestCsv(),'freshlight-pastbest-'+ds(today())+'.csv')?'':''});
