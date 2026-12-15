@@ -100,7 +100,7 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='38';
+const APP_VERSION='39';
 /* Box: berry circle in the middle; ONE swatch behind it: 18% gray card (B). v37: no highlighter (it maxed out under UV). v38: the gray card is the ruler for BOTH lights: UV glow = berry MGV ÷ gray MGV in the UV photo (the card reflects the UV LED's faint violet light), white brightness = berry MGV ÷ gray MGV in the white photo. */
 const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
 const ROI_NAME={food:'Berry circle',B:'Gray card'};
@@ -272,7 +272,7 @@ function fruitTile(cv){const fr=fruitRect(cv.width,cv.height);return cropCanvas(
 async function grab(n=1){const W=video.videoWidth,H=video.videoHeight,cv=document.createElement('canvas');cv.width=W;cv.height=H;const ctx=cv.getContext('2d',{willReadFrequently:true});const acc={};let fp=null;
   for(let i=0;i<n;i++){ctx.drawImage(video,0,0,W,H);const m=measureSwatches(ctx,W,H);for(const k in m){if(/rect$/.test(k)){acc[k]=m[k];continue}if(/max$/.test(k)){acc[k]=Math.max(acc[k]||0,m[k]);continue}acc[k]=acc[k]||[0,0,0];for(let j=0;j<3;j++)acc[k][j]+=m[k][j]/n}
     const f=fruitPixels(cv,W,H);if(!fp)fp={w:f.w,h:f.h,d:new Float32Array(f.d.length)};for(let j=0;j<f.d.length;j++)fp.d[j]+=f.d[j]/n;if(i<n-1)await sleep(90)}
-  const q=saveRect(W,H),out=cropCanvas(cv,q),blob=await new Promise(r=>out.toBlob(r,'image/jpeg',.9));return {m:acc,fp,thumb:thumbOf(out),blob,tile:fruitTile(cv),q,fr:fruitRect(W,H)}}
+  const q=saveRect(W,H),out=cropCanvas(cv,q),blob=await new Promise(r=>out.toBlob(r,'image/jpeg',.9));const st=cam.track?camNow():{};return {m:acc,fp,thumb:thumbOf(out),blob,tile:fruitTile(cv),q,fr:fruitRect(W,H),actual:{exposureTime:st.exposureTime,iso:st.iso,colorTemperature:st.colorTemperature,exposureMode:st.exposureMode}}}
 function pickPhoto(){return new Promise(res=>{const f=$('#file');f.value='';f.onchange=()=>{const file=f.files[0];if(!file)return res(null);const url=URL.createObjectURL(file),im=new Image();
   im.onload=()=>{const cv=document.createElement('canvas');cv.width=im.naturalWidth;cv.height=im.naturalHeight;const ctx=cv.getContext('2d',{willReadFrequently:true});ctx.drawImage(im,0,0);
     still.src=url;still.hidden=false;video.hidden=true;fitBox(cv.width,cv.height);const f=fruitPixels(cv,cv.width,cv.height);
@@ -305,7 +305,20 @@ function sideNumbers(food,u,w){const m=fruitMask(w),fu=maskedGray(u.fp,m,true),f
   return {glow:fu.gray/Math.max(1,gu),look:fw.gray/Math.max(1,B),fruitUV:fu.gray,fruitW:fw.gray,gu,B,n:fw.n,
     uvRGB:fu.rgb,wRGB:fw.rgb,Bw:w.m.B,preview:maskPreview(w.fp,m),mask:m}}
 const fmtExp=e=>{const s=e*1e-4;return s>=1?s.toFixed(1)+' s':'1/'+Math.round(1/s)+' s'};
-async function applyPreset(p){if(!cam.track||!p)return;try{await cam.track.applyConstraints({advanced:[p]})}catch(e){}}
+/* v38b: each setting goes in its OWN advanced set. One set is all-or-nothing, so one setting the phone rejects (focus, white balance) used to cancel the exposure too and the UV photo came out black.
+   Then the app checks that the camera really uses the locked exposure, and tries again if not. Returns true when the exposure matches. */
+function presetSets(p){const a=[];if(p.exposureMode)a.push(p.exposureTime!=null?{exposureMode:p.exposureMode,exposureTime:p.exposureTime}:{exposureMode:p.exposureMode});
+  if(p.iso!=null)a.push({iso:p.iso});if(p.whiteBalanceMode)a.push(p.colorTemperature!=null?{whiteBalanceMode:p.whiteBalanceMode,colorTemperature:p.colorTemperature}:{whiteBalanceMode:p.whiteBalanceMode});
+  if(p.focusMode)a.push(p.focusDistance!=null?{focusMode:p.focusMode,focusDistance:p.focusDistance}:{focusMode:p.focusMode});return a}
+const camNow=()=>{try{return cam.track.getSettings()||{}}catch(e){return{}}};
+const expOk=p=>{if(!p||p.exposureTime==null)return true;const s=camNow();return s.exposureTime!=null&&Math.abs(s.exposureTime-p.exposureTime)<=Math.max(.5,p.exposureTime*.06)&&(p.iso==null||s.iso==null||Math.abs(s.iso-p.iso)<=p.iso*.06)};
+async function applyPreset(p){if(!cam.track||!p)return false;
+  for(let k=0;k<3;k++){try{await cam.track.applyConstraints({advanced:presetSets(p)})}catch(e){}
+    if(p.exposureTime==null)return true;await sleep(150);if(expOk(p))return true;
+    try{await cam.track.applyConstraints({advanced:[{exposureMode:'manual',exposureTime:p.exposureTime},...(p.iso!=null?[{iso:p.iso}]:[])]})}catch(e){}await sleep(250);if(expOk(p))return true}
+  return false}
+/* time for the new exposure to reach the picture: several frames at the new exposure */
+const settleMs=p=>Math.max(700,Math.round(((p&&p.exposureTime)||0)/10*8)+400);
 async function lockPreset(kind){
   const t=cam.track,c=cam.caps||{};const rep={};if(!t)return null;const auto={};
   if((c.exposureMode||[]).includes('continuous'))auto.exposureMode='continuous';if((c.whiteBalanceMode||[]).includes('continuous'))auto.whiteBalanceMode='continuous';if((c.focusMode||[]).includes('continuous'))auto.focusMode='continuous';
@@ -374,8 +387,8 @@ function offer(title,files,note){sheet(`<h2>${esc(title)}</h2>${files.map((f,i)=
   (d,close)=>{d.querySelectorAll('[data-i]').forEach(b=>b.onclick=async()=>{const f=files[+b.dataset.i],r=await saveFile(f.blob,f.name);
     d.querySelector('#svMsg').textContent=r==='downloaded'?'Saved to Downloads.':r==='shared'?'Shared.':r==='cancelled'?'Cancelled.':'Could not save here.';
     if(f.after&&(r==='downloaded'||r==='shared'))f.after()});d.querySelector('#cl').onclick=()=>{close();render()}})}
-const META_H=['file','item','food','date','day','side','photo','time','camera_mode','exposure','iso','white_balance','focus','fruit_mgv','swatch_mgv','uv_glow_or_white_brightness','fruit_pixels','swatch_x','swatch_y','swatch_w','swatch_h','berry_mask_file','checks'];
-const metaRow=p=>{const s=(p.meta&&p.meta.settings)||{},m=p.meta||{};return[p.name,p.label,p.food,p.date,p.day,p.side||'',p.kind,m.time,m.cameraMode,s.exposure,s.iso,s.wb,s.focus,m.fruitGray!=null?m.fruitGray.toFixed(2):'',m.swatchGray!=null?m.swatchGray.toFixed(2):'',m.value!=null?m.value.toFixed(5):'',m.n||'',...(m.sw?[m.sw.x,m.sw.y,m.sw.w,m.sw.h]:['','','','']),m.maskName||'',m.checks].map(cell).join(',')};
+const META_H=['file','item','food','date','day','side','photo','time','camera_mode','exposure','iso','white_balance','focus','fruit_mgv','swatch_mgv','uv_glow_or_white_brightness','fruit_pixels','swatch_x','swatch_y','swatch_w','swatch_h','berry_mask_file','checks','actual_exposure','actual_iso'];
+const metaRow=p=>{const s=(p.meta&&p.meta.settings)||{},m=p.meta||{};return[p.name,p.label,p.food,p.date,p.day,p.side||'',p.kind,m.time,m.cameraMode,s.exposure,s.iso,s.wb,s.focus,m.fruitGray!=null?m.fruitGray.toFixed(2):'',m.swatchGray!=null?m.swatchGray.toFixed(2):'',m.value!=null?m.value.toFixed(5):'',m.n||'',...(m.sw?[m.sw.x,m.sw.y,m.sw.w,m.sw.h]:['','','','']),m.maskName||'',m.checks,m.actual&&m.actual.exposureTime?fmtExp(m.actual.exposureTime):'',m.actual&&m.actual.iso?Math.round(m.actual.iso):''].map(cell).join(',')};
 async function exportZip(list,zipName,info){if(!list.length){info.textContent='No full photos to export.';return}
   info.textContent='Packing '+list.length+' photos…';const folder=zipName.replace(/\.zip$/,'')+'/',files=[];
   for(const p of list){files.push({name:folder+p.name,data:new Uint8Array(await p.blob.arrayBuffer())});if(p.mask&&p.meta&&p.meta.maskName)files.push({name:folder+p.meta.maskName,data:new Uint8Array(await p.mask.arrayBuffer())})}
@@ -550,7 +563,7 @@ async function vSetup(){
       await sleep(400);const g=await grab(4),G=lum(g.m.B);if(isUV){S.settings.baseBU=G;delete S.settings.baseE;save();extra=grayUvHtml(G)}
       /* v38: keep the photo taken right after locking (Setup_UV_… / Setup_W_…), for the export and for Claude's review */
       try{const now=new Date(),date=ds(now),time=now.toTimeString().slice(0,8),nm='Setup_'+(isUV?'UV':'W')+'_'+date+'_'+time.replace(/:/g,'')+'.jpg',sw=g.m.Brect&&g.q?{x:g.m.Brect.x-g.q.x,y:g.m.Brect.y-g.q.y,w:g.m.Brect.w,h:g.m.Brect.h}:null;
-        await putPhotos([{id:'setup|'+nm,itemId:'setup',label:'Setup',food:FOOD,date,day:'',side:'',kind:isUV?'uv':'white',name:nm,blob:g.blob,size:g.blob.size,thumb:g.thumb,exported:false,meta:{time:time.slice(0,5),sw,cameraMode:cam.mode,settings:rep,swatchGray:G,checks:'setup lock'}}]);extra+='<p class="small mute">Photo saved: '+nm+'</p>'}catch(e){}
+        await putPhotos([{id:'setup|'+nm,itemId:'setup',label:'Setup',food:FOOD,date,day:'',side:'',kind:isUV?'uv':'white',name:nm,blob:g.blob,size:g.blob.size,thumb:g.thumb,exported:false,meta:{time:time.slice(0,5),sw,actual:g.actual,cameraMode:cam.mode,settings:rep,swatchGray:G,checks:'setup lock'}}]);extra+='<p class="small mute">Photo saved: '+nm+'</p>'}catch(e){}
       b.classList.remove('pulse');b.disabled=false;b.textContent='Lock again';$('#rep').innerHTML=repHtml(rep)+extra+(!isUV&&sameLocks()?SAME_WARN:'');$('#n').disabled=false});
     on('n',()=>go('setup',{step:ctx.single?0:st+1},false));
   }
@@ -599,9 +612,9 @@ function vScan(){
       mountCam();if(cam.mode==='live')applyPreset((S.settings.presets[need]||{}).p);
       setDock(`<button class="btn" id="cap">${cam.mode==='live'?(isUV?'Capture UV':'Capture white'):(isUV?'Take UV photo':'Take white photo')}</button>`);
       on('cap',async()=>{const b=$('#cap');b.disabled=true;let g;
-        if(cam.mode==='live'){b.textContent='Hold still…';b.classList.add('pulse');await applyPreset((S.settings.presets[need]||{}).p);await sleep(700);g=await grab(1)}else g=await pickPhoto();
+        let took=true;if(cam.mode==='live'){b.textContent='Hold still…';b.classList.add('pulse');const pp=(S.settings.presets[need]||{}).p;took=await applyPreset(pp);await sleep(settleMs(pp));g=await grab(1)}else g=await pickPhoto();
         b.classList.remove('pulse');b.disabled=false;if(!g){b.textContent='Try again';return}
-        const checks=isUV?uvChecks(g):whiteChecks(g);
+        const checks=(isUV?uvChecks(g):whiteChecks(g)).concat(cam.mode==='live'?[['Camera uses the locked '+(isUV?'UV':'white')+' settings ('+(g.actual&&g.actual.exposureTime?fmtExp(g.actual.exposureTime):'?')+(g.actual&&g.actual.iso?' · ISO '+Math.round(g.actual.iso):'')+')',took]]:[]);
         $('#res').innerHTML=`<div class="card">${chkHtml(checks)}</div>${checks.some(c=>c[1]===false)?'<p class="small" style="color:var(--bad)">Check failed: fix it and capture again, or keep it.</p>':''}`;
         setDock(`<button class="btn alt" id="cap2">Capture again</button><button class="btn" id="keep">Keep</button>`,true);
         on('cap2',()=>vScan());on('keep',()=>{cur[need]=g;cur[need+'Checks']=checks;vScan()})});
@@ -643,7 +656,7 @@ async function finishScan(W,it,food){
   sides.forEach((s,i)=>{let maskName='';for(const [k,kind] of [['white','W'],['uv','UV']]){if(!keep&&!(i===0&&k==='white'))continue;const g=s[k];let base=prefix+'_S'+(i+1)+'_'+kind,nm=base,j=2;while(taken.has(nm))nm=base+'_'+(j++);taken.add(nm);nm+='.'+extOf(g.blob);names.push(nm);
     if(k==='white'&&masks[i])maskName=nm.replace(/\.\w+$/,'_mask.png');const swr=g.m&&g.m.Brect,sw=swr&&g.q?{x:swr.x-g.q.x,y:swr.y-g.q.y,w:swr.w,h:swr.h}:null;
     const isUV=k==='uv';recs.push({id:ownerId+'|'+nm,itemId:ownerId,label:W?W.label:item.label,food,date,day,side:i+1,kind,name:nm,blob:keep?g.blob:null,size:g.blob.size,thumb:g.thumb,exported:false,
-      mask:k==='white'&&keep?masks[i]||null:null,meta:{time,sw,maskName,cameraMode:cam.mode,settings:cam.mode==='live'&&S.settings.presets[k]?S.settings.presets[k].rep:null,fruitGray:isUV?s.sn.fruitUV:s.sn.fruitW,swatchGray:isUV?s.sn.gu:s.sn.B,value:isUV?s.sn.glow:s.sn.look,n:s.sn.n,checks:s.checks.map(([t,o])=>t+' '+(o===null?'n/a':o?'pass':'check')).join('; ')}})}});
+      mask:k==='white'&&keep?masks[i]||null:null,meta:{time,sw,maskName,actual:g.actual,cameraMode:cam.mode,settings:cam.mode==='live'&&S.settings.presets[k]?S.settings.presets[k].rep:null,fruitGray:isUV?s.sn.fruitUV:s.sn.fruitW,swatchGray:isUV?s.sn.gu:s.sn.B,value:isUV?s.sn.glow:s.sn.look,n:s.sn.n,checks:s.checks.map(([t,o])=>t+' '+(o===null?'n/a':o?'pass':'check')).join('; ')}})}});
   if(!W&&keep){const tiles=sides.map(s=>s.white&&s.white.tile).filter(Boolean);
     if(tiles.length){const sz=600,cols=tiles.length>1?2:1,rows=Math.ceil(tiles.length/cols),c=document.createElement('canvas');c.width=cols*sz;c.height=rows*sz;const x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);
       tiles.forEach((t,i)=>x.drawImage(t,(i%cols)*sz,Math.floor(i/cols)*sz,sz,sz));const sb=await new Promise(res=>c.toBlob(res,'image/jpeg',.85));
