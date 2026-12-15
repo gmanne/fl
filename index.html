@@ -100,7 +100,7 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='40';
+const APP_VERSION='41';
 /* Box: berry circle in the middle; ONE swatch behind it: 18% gray card (B). v37: no highlighter (it maxed out under UV). v38: the gray card is the ruler for BOTH lights: UV glow = berry MGV ÷ gray MGV in the UV photo (the card reflects the UV LED's faint violet light), white brightness = berry MGV ÷ gray MGV in the white photo. */
 const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
 const ROI_NAME={food:'Berry circle',B:'Gray card'};
@@ -387,24 +387,16 @@ async function saveFile(blob,name,noShare){const file=new File([blob],name,{type
   if(!noShare&&navigator.canShare){let ok=false;try{ok=navigator.canShare({files:[file]})}catch(e){}
     if(ok){try{await navigator.share({files:[file],title:name});return'shared'}catch(e){if(e.name==='AbortError')return'cancelled';lastErr=e.name||String(e)}}}
   return download(blob,name)}
-/* share many plain files at once (txt, csv, json, jpg, png are allowed by Chrome; zip is not) */
-const MIME={txt:'text/plain',csv:'text/csv',json:'application/json',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',heic:'image/heic'};
-async function shareMany(entries){lastErr='';if(!navigator.canShare||!navigator.share){lastErr='share not available';return'failed'}
-  const files=entries.map(f=>new File([f.data],f.name.replace(/\//g,'__'),{type:MIME[(f.name.split('.').pop()||'').toLowerCase()]||'text/plain'}));
-  let ok=false;try{ok=navigator.canShare({files})}catch(e){lastErr=e.name}if(!ok){lastErr=lastErr||'files not allowed';return'failed'}
-  try{await navigator.share({files});return'shared'}catch(e){if(e.name==='AbortError')return'cancelled';lastErr=e.name||String(e);return'failed'}}
-/* split into parts of at most 40 files / 40 MB, so each share stays small (each part needs its own tap) */
-function parts(entries){const out=[];let cur=[],sz=0;for(const f of entries){if(cur.length&&(cur.length>=40||sz+f.data.length>40e6)){out.push(cur);cur=[];sz=0}cur.push(f);sz+=f.data.length}if(cur.length)out.push(cur);return out}
 const saveMsg=r=>r==='downloaded'?'Saved to Downloads. In the Files app: Downloads → long-press → Share → Drive → "FreshLight data".':r==='shared'?'Shared.':r==='cancelled'?'Cancelled.':'Could not save'+(lastErr?' ('+lastErr+')':'')+'. Tell Claude this message.';
-/* export sheet: share the files straight to Drive (no zip), or save one zip to Downloads */
-function offerExport(title,entries,zipName,note,after){const ps=parts(entries),zip=makeZip(entries);
-  sheet(`<h2>${esc(title)}</h2><p class="small mute">${esc(note||'')}</p>
-    ${ps.map((p,i)=>`<button class="btn" style="margin:6px 0" data-sp="${i}">Share to Drive${ps.length>1?' · part '+(i+1)+' of '+ps.length:''} · ${p.length} files</button>`).join('')}
-    <button class="btn alt" style="margin:6px 0" id="szip">Save zip to Downloads · ${fmtMB(zip.size)}</button>
+/* v41: export sheet = one button: save the zip to Downloads ("Share to Drive" removed: Chrome on Android shares only about 10 files at once) */
+function offerExport(title,entries,zipName,note,after){const zip=makeZip(entries);
+  sheet(`<h2>${esc(title)}</h2>
+    <button class="btn" style="margin:6px 0" id="szip">Save zip to Downloads · ${fmtMB(zip.size)}</button>
+    <p class="small mute">Then Files app → Downloads → long-press the zip → Share → Drive → “FreshLight data”. Tell Claude.</p>
     <p class="small" id="svMsg"></p><button class="btn alt" id="cl">Close</button>`,
-  (d,close)=>{const m=d.querySelector('#svMsg'),done=r=>{m.textContent=saveMsg(r);if(after&&(r==='downloaded'||r==='shared'))after()};
-    d.querySelectorAll('[data-sp]').forEach(b=>b.onclick=async()=>{const r=await shareMany(ps[+b.dataset.sp]);if(r==='shared')b.textContent='✓ '+b.textContent.replace(/^✓ /,'');done(r)});
-    d.querySelector('#szip').onclick=()=>done(download(zip,zipName));d.querySelector('#cl').onclick=()=>{close();render()}})}
+  (d,close)=>{const m=d.querySelector('#svMsg');
+    d.querySelector('#szip').onclick=()=>{const r=download(zip,zipName);m.textContent=r==='downloaded'?'Saved to Downloads.':saveMsg(r);if(after&&r==='downloaded')after()};
+    d.querySelector('#cl').onclick=()=>{close();render()}})}
 function offer(title,files,note){sheet(`<h2>${esc(title)}</h2>${files.map((f,i)=>`<button class="btn ${i?'alt':''}" style="margin:8px 0" data-i="${i}">${esc(f.label)} · ${fmtMB(f.blob.size)}</button>`).join('')}<p class="small mute">${note||''}${inFrame?' Saving files is blocked in this preview; it works in the installed app.':''}</p><p class="small" id="svMsg"></p><button class="btn alt" id="cl">Close</button>`,
   (d,close)=>{d.querySelectorAll('[data-i]').forEach(b=>b.onclick=async()=>{const f=files[+b.dataset.i],r=await saveFile(f.blob,f.name);
     d.querySelector('#svMsg').textContent=saveMsg(r);
@@ -820,7 +812,7 @@ function vData(){
   const w=S.settings.err,LN=S.settings.line,nScans=S.items.reduce((a,i)=>a+i.scans.length,0);
   const det=(t,body)=>`<details class="card"><summary><b>${t}</b></summary><div style="margin-top:8px">${body}</div></details>`;
   app.innerHTML=`<h1>Data</h1>
-  <div class="card"><b>Send to Claude</b><p class="small mute" style="margin:2px 0 8px">One zip → Drive folder “FreshLight data”.</p>
+  <div class="card"><b>Send to Claude</b><p class="small mute" style="margin:2px 0 8px">One zip → Downloads → Drive folder “FreshLight data”.</p>
    <div class="grid2"><button class="btn" id="eaA">Everything + photos</button><button class="btn alt" id="eaS">Settings + numbers</button></div><p class="small" id="eaMsg"></p></div>
   <div class="card"><b>Share</b><p class="small mute" style="margin:2px 0 8px">Pick Drive → folder “FreshLight data”.</p>
    <div class="grid2"><button class="btn" id="exT">Today's photos</button><button class="btn alt" id="exN">All new photos</button></div>
