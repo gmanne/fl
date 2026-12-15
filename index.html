@@ -100,7 +100,7 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='39';
+const APP_VERSION='40';
 /* Box: berry circle in the middle; ONE swatch behind it: 18% gray card (B). v37: no highlighter (it maxed out under UV). v38: the gray card is the ruler for BOTH lights: UV glow = berry MGV ÷ gray MGV in the UV photo (the card reflects the UV LED's faint violet light), white brightness = berry MGV ÷ gray MGV in the white photo. */
 const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
 const ROI_NAME={food:'Berry circle',B:'Gray card'};
@@ -380,12 +380,34 @@ function makeZip(files){const enc=new TextEncoder(),parts=[],cen=[],d=new Date()
   e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
   return new Blob([...parts,...cen,e.buffer],{type:'application/zip'})}
 const txt=t=>new TextEncoder().encode(t);
-async function saveFile(blob,name){const file=new File([blob],name,{type:blob.type||'application/octet-stream'});
-  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return'shared'}catch(e){return e.name==='AbortError'?'cancelled':'failed'}}
-  try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},5000);return'downloaded'}catch(e){return'failed'}}
+/* v40: a failed share no longer dead-ends ("Could not save here"): it falls back to a download. Chrome on Android cannot share .zip files. */
+let lastErr='';
+function download(blob,name){try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.rel='noopener';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},60000);return'downloaded'}catch(e){lastErr=e.name||String(e);return'failed'}}
+async function saveFile(blob,name,noShare){const file=new File([blob],name,{type:blob.type||'application/octet-stream'});lastErr='';
+  if(!noShare&&navigator.canShare){let ok=false;try{ok=navigator.canShare({files:[file]})}catch(e){}
+    if(ok){try{await navigator.share({files:[file],title:name});return'shared'}catch(e){if(e.name==='AbortError')return'cancelled';lastErr=e.name||String(e)}}}
+  return download(blob,name)}
+/* share many plain files at once (txt, csv, json, jpg, png are allowed by Chrome; zip is not) */
+const MIME={txt:'text/plain',csv:'text/csv',json:'application/json',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',heic:'image/heic'};
+async function shareMany(entries){lastErr='';if(!navigator.canShare||!navigator.share){lastErr='share not available';return'failed'}
+  const files=entries.map(f=>new File([f.data],f.name.replace(/\//g,'__'),{type:MIME[(f.name.split('.').pop()||'').toLowerCase()]||'text/plain'}));
+  let ok=false;try{ok=navigator.canShare({files})}catch(e){lastErr=e.name}if(!ok){lastErr=lastErr||'files not allowed';return'failed'}
+  try{await navigator.share({files});return'shared'}catch(e){if(e.name==='AbortError')return'cancelled';lastErr=e.name||String(e);return'failed'}}
+/* split into parts of at most 40 files / 40 MB, so each share stays small (each part needs its own tap) */
+function parts(entries){const out=[];let cur=[],sz=0;for(const f of entries){if(cur.length&&(cur.length>=40||sz+f.data.length>40e6)){out.push(cur);cur=[];sz=0}cur.push(f);sz+=f.data.length}if(cur.length)out.push(cur);return out}
+const saveMsg=r=>r==='downloaded'?'Saved to Downloads. In the Files app: Downloads → long-press → Share → Drive → "FreshLight data".':r==='shared'?'Shared.':r==='cancelled'?'Cancelled.':'Could not save'+(lastErr?' ('+lastErr+')':'')+'. Tell Claude this message.';
+/* export sheet: share the files straight to Drive (no zip), or save one zip to Downloads */
+function offerExport(title,entries,zipName,note,after){const ps=parts(entries),zip=makeZip(entries);
+  sheet(`<h2>${esc(title)}</h2><p class="small mute">${esc(note||'')}</p>
+    ${ps.map((p,i)=>`<button class="btn" style="margin:6px 0" data-sp="${i}">Share to Drive${ps.length>1?' · part '+(i+1)+' of '+ps.length:''} · ${p.length} files</button>`).join('')}
+    <button class="btn alt" style="margin:6px 0" id="szip">Save zip to Downloads · ${fmtMB(zip.size)}</button>
+    <p class="small" id="svMsg"></p><button class="btn alt" id="cl">Close</button>`,
+  (d,close)=>{const m=d.querySelector('#svMsg'),done=r=>{m.textContent=saveMsg(r);if(after&&(r==='downloaded'||r==='shared'))after()};
+    d.querySelectorAll('[data-sp]').forEach(b=>b.onclick=async()=>{const r=await shareMany(ps[+b.dataset.sp]);if(r==='shared')b.textContent='✓ '+b.textContent.replace(/^✓ /,'');done(r)});
+    d.querySelector('#szip').onclick=()=>done(download(zip,zipName));d.querySelector('#cl').onclick=()=>{close();render()}})}
 function offer(title,files,note){sheet(`<h2>${esc(title)}</h2>${files.map((f,i)=>`<button class="btn ${i?'alt':''}" style="margin:8px 0" data-i="${i}">${esc(f.label)} · ${fmtMB(f.blob.size)}</button>`).join('')}<p class="small mute">${note||''}${inFrame?' Saving files is blocked in this preview; it works in the installed app.':''}</p><p class="small" id="svMsg"></p><button class="btn alt" id="cl">Close</button>`,
   (d,close)=>{d.querySelectorAll('[data-i]').forEach(b=>b.onclick=async()=>{const f=files[+b.dataset.i],r=await saveFile(f.blob,f.name);
-    d.querySelector('#svMsg').textContent=r==='downloaded'?'Saved to Downloads.':r==='shared'?'Shared.':r==='cancelled'?'Cancelled.':'Could not save here.';
+    d.querySelector('#svMsg').textContent=saveMsg(r);
     if(f.after&&(r==='downloaded'||r==='shared'))f.after()});d.querySelector('#cl').onclick=()=>{close();render()}})}
 const META_H=['file','item','food','date','day','side','photo','time','camera_mode','exposure','iso','white_balance','focus','fruit_mgv','swatch_mgv','uv_glow_or_white_brightness','fruit_pixels','swatch_x','swatch_y','swatch_w','swatch_h','berry_mask_file','checks','actual_exposure','actual_iso'];
 const metaRow=p=>{const s=(p.meta&&p.meta.settings)||{},m=p.meta||{};return[p.name,p.label,p.food,p.date,p.day,p.side||'',p.kind,m.time,m.cameraMode,s.exposure,s.iso,s.wb,s.focus,m.fruitGray!=null?m.fruitGray.toFixed(2):'',m.swatchGray!=null?m.swatchGray.toFixed(2):'',m.value!=null?m.value.toFixed(5):'',m.n||'',...(m.sw?[m.sw.x,m.sw.y,m.sw.w,m.sw.h]:['','','','']),m.maskName||'',m.checks,m.actual&&m.actual.exposureTime?fmtExp(m.actual.exposureTime):'',m.actual&&m.actual.iso?Math.round(m.actual.iso):''].map(cell).join(',')};
@@ -394,9 +416,8 @@ async function exportZip(list,zipName,info){if(!list.length){info.textContent='N
   for(const p of list){files.push({name:folder+p.name,data:new Uint8Array(await p.blob.arrayBuffer())});if(p.mask&&p.meta&&p.meta.maskName)files.push({name:folder+p.meta.maskName,data:new Uint8Array(await p.mask.arrayBuffer())})}
   files.push({name:folder+'IMAGEJ_CHECK.txt',data:txt(IJ_HOW)});
   files.push({name:folder+'metadata.csv',data:txt([META_H.join(','),...list.map(metaRow)].join('\n'))});
-  info.textContent='';const zip=makeZip(files);
-  offer('Export ready',[{label:'Save '+zipName,name:zipName,blob:zip,after:()=>putPhotos(list.map(p=>Object.assign(p,{exported:true}))).then(()=>askFree(list))}],
-    'Pick Drive → folder "FreshLight data".')}
+  info.textContent='';let once=false;
+  offerExport('Export ready',files,zipName,'Share to Drive → folder "FreshLight data".',()=>{if(once)return;once=true;putPhotos(list.map(p=>Object.assign(p,{exported:true})))})}
 function askFree(list){const mb=list.reduce((a,p)=>a+(p.size||0),0);
   sheet(`<h2>Free up space?</h2><p class="mute">Delete these ${list.length} photos (${fmtMB(mb)}) from the phone? Numbers stay.</p><div class="grid2"><button class="btn alt" id="no">Later</button><button class="btn danger" id="yes">Delete now</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
     d.querySelector('#yes').onclick=async()=>{await putPhotos(list.map(p=>Object.assign(p,{blob:null})));close();render()}})}
@@ -777,7 +798,7 @@ function blindCsv(){const B=S.blind||{scores:{},meta:{},codes:{}},r=[['code','la
   Object.entries(B.scores||{}).forEach(([id,v])=>{const m=B.meta[id]||{},it=S.items.find(i=>i.id===m.itemId)||{};r.push([B.codes[id]||'',cell(it.label||''),m.food||'',m.day??'',v.a,v.b??''])});return r.map(x=>x.join(',')).join('\n')}
 function putBackCsv(){const r=[['test','food','date','round','time','side','side_name','uv_glow','white_brightness','fruit_mgv_uv','fruit_mgv_white','gray_card_mgv_uv','gray_card_mgv_white','fruit_points']];
   S.tests.forEach(t=>t.rounds.forEach((rd,i)=>rd.sides.forEach((s,j)=>r.push([cell(t.label),t.food,t.date,i+1,rd.time,j+1,cell(s.view||''),s.glow.toFixed(5),s.look.toFixed(5),s.fruitUV.toFixed(2),s.fruitW.toFixed(2),s.gu!=null?s.gu.toFixed(2):'',s.B.toFixed(2),s.n]))));return r.map(x=>x.join(',')).join('\n')}
-function dl(text,name){saveFile(new Blob([text],{type:'text/csv'}),name).then(r=>{const el=$('#cpMsg');if(el)el.textContent=r==='shared'?'Shared.':r==='downloaded'?'Saved to Downloads.':r==='cancelled'?'':'Could not save here.'});return true}
+function dl(text,name){saveFile(new Blob([text],{type:'text/csv'}),name).then(r=>{const el=$('#cpMsg');if(el)el.textContent=saveMsg(r)});return true}
 /* v37: one zip with everything, for review by Claude: settings, camera details, all numbers, all CSVs and (optionally) all full photos + masks */
 async function exportAll(withPhotos,info){info.textContent='Packing…';const now=new Date(),stamp=ds(now)+'_'+pad(now.getHours())+pad(now.getMinutes()),folder='FreshLight_'+(withPhotos?'ALL_':'SETTINGS_')+stamp+'/',files=[],add=(n,t)=>files.push({name:folder+n,data:typeof t==='string'?txt(t):t});
   let live=null;try{live=cam.track&&cam.track.getSettings?cam.track.getSettings():null}catch(e){}
@@ -794,8 +815,7 @@ async function exportAll(withPhotos,info){info.textContent='Packing…';const no
   add('scans.csv',csv());add('repeatability.csv',putBackCsv());add('pastbest.csv',pastBestCsv());add('blindscores.csv',blindCsv());
   add('photos_metadata.csv',[META_H.concat(['full_photo_in_phone','exported_before']).join(','),...ph.map(p=>metaRow(p)+','+(p.blob?1:0)+','+(p.exported?1:0))].join('\n'));
   if(withPhotos){const list=ph.filter(p=>p.blob);let i=0;for(const p of list){i++;if(i%10===0)info.textContent='Packing photo '+i+' of '+list.length+'…';add('photos/'+p.name,new Uint8Array(await p.blob.arrayBuffer()));if(p.mask&&p.meta&&p.meta.maskName)add('photos/'+p.meta.maskName,new Uint8Array(await p.mask.arrayBuffer()))}add('photos/IMAGEJ_CHECK.txt',IJ_HOW)}
-  info.textContent='';const zip=makeZip(files),name=folder.slice(0,-1)+'.zip';
-  offer('Export ready',[{label:'Save '+name,name,blob:zip}],'Pick Drive → folder "FreshLight data". Then tell Claude.')}
+  info.textContent='';offerExport('Export ready',files,folder.slice(0,-1)+'.zip','Share to Drive → folder "FreshLight data". Then tell Claude.')}
 function vData(){
   const w=S.settings.err,LN=S.settings.line,nScans=S.items.reduce((a,i)=>a+i.scans.length,0);
   const det=(t,body)=>`<details class="card"><summary><b>${t}</b></summary><div style="margin-top:8px">${body}</div></details>`;
