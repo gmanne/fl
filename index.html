@@ -42,7 +42,7 @@ p{margin:6px 0}.mute{color:var(--mute)}.small{font-size:13px}
 .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}.kpi b{display:block;font-size:24px}
 .item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin:8px 0;color:inherit;font:inherit;cursor:pointer;min-height:64px}
-.av{width:44px;height:44px;border-radius:22px;display:grid;place-items:center;font:600 14px 'IBM Plex Mono';background:var(--badbg);color:var(--bad);flex:none}
+.av{width:48px;height:48px;border-radius:24px;display:grid;place-items:center;font:600 12px 'IBM Plex Mono';background:var(--badbg);color:var(--bad);flex:none}
 .st{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
 .st.fresh{background:var(--okbg);color:var(--ok)}.st.first{background:var(--badbg);color:var(--bad)}.st.soon{background:var(--warnbg);color:var(--warn)}.st.past{background:var(--badbg);color:var(--bad)}.st.day0,.st.changed{background:var(--accbg);color:var(--acc2)}
 .demo{font:600 11px 'IBM Plex Sans',system-ui,sans-serif;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin-left:6px}
@@ -100,7 +100,7 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='45';
+const APP_VERSION='46';
 /* Box: berry circle in the middle; ONE swatch behind it: 18% gray card (B). v37: no highlighter (it maxed out under UV). v38: the gray card is the ruler for BOTH lights: UV glow = berry MGV ÷ gray MGV in the UV photo (the card reflects the UV LED's faint violet light), white brightness = berry MGV ÷ gray MGV in the white photo. */
 const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
 const ROI_NAME={food:'Berry circle',B:'Gray card'};
@@ -169,7 +169,7 @@ function migrate(j){
 function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.settings){const old=j.v;const m=migrate(j);if(old!==m.v)try{localStorage.setItem(KEY,JSON.stringify(m))}catch(e){}return m}}catch(e){}return fresh()}
 let S=load();if(!S.settings.photoMode)S.settings.photoMode='research';if(S.settings.keepFull==null)S.settings.keepFull=false;if(!S.tests)S.tests=[];if(!S.settings.line)S.settings.line=LINE0();
 let lastCap=null;
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function save(){S.savedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(typeof ghSoon==='function')ghSoon()}
 
 /* Status of one berry.
    Daily tracking (build batch): tracked until past best (Option D: earliest of blind score 3+, weight-loss limit, first mold).
@@ -516,15 +516,75 @@ function vHome(){
   app.innerHTML=`<h1>Strawberries</h1>
   ${S.settings.setupDone?'':'<div class="note"><b>Start here:</b> tap Setup.</div>'}<div id="stor"></div>
   <div class="kpis">${k3.map(([t,n,c])=>`<div class="kpi"><b style="color:var(${c})">${n}</b><span class="small">${t}</span></div>`).join('')}</div>
-  ${ev.length?ev.sort((a,b)=>ord(a)-ord(b)).map(([it,e])=>`<button class="item" data-id="${it.id}"><span class="av">${esc(it.label.slice(0,3))}</span><span class="grow"><b>${it.quick?'One scan':'Daily'}</b>${it.demo?'<span class="demo">Example</span>':''}<br><span class="small mute">${nice(e.last.date)}</span></span><span class="st ${e.status}">${e.label}</span></button>`).join(''):'<p class="mute">No berries yet.</p>'}
+  ${ev.length?ev.sort((a,b)=>ord(a)-ord(b)).map(([it,e])=>`<button class="item" data-id="${it.id}"><span class="av">${esc(it.label.slice(0,4))}</span><span class="grow"><b>${it.quick?'One scan':'Daily'}</b>${it.demo?'<span class="demo">Example</span>':''}<br><span class="small mute">${nice(e.last.date)}</span></span><span class="st ${e.status}">${e.label}</span></button>`).join(''):'<p class="mute">No berries yet.</p>'}
   <div class="grid2" style="margin-top:14px"><button class="btn alt" id="hSetup">Setup</button><button class="btn alt" id="hPut">Repeatability</button><button class="btn alt" id="hData">Data</button><button class="btn alt" id="hHow">Help</button></div>
   <p class="small mute" style="text-align:center;margin-top:12px">Version ${APP_VERSION} · ${everyday?'Everyday':'Research'} mode</p>`;
   app.querySelectorAll('.item').forEach(b=>b.onclick=()=>go('item',{id:b.dataset.id}));
   (async()=>{const t=ds(today()),old=(await allPhotos()).filter(p=>p.blob&&isPhoto(p)&&p.date<t),el=$('#stor');
-    if(el&&old.length)el.innerHTML=`<div class="note w small">${old.length} older photos on the phone. Data → Share, then free up space.</div>`})();
+    let h='';if(!everyday){if(!ghOn()&&S.items.length)h+=`<div class="note w small"><b>Not backed up.</b> Data → GitHub backup.</div>`;else if(ghOn()&&ghCfg().err)h+=`<div class="note w small"><b>GitHub sync failed.</b> Data → Sync now.</div>`}
+    if(el&&old.length&&!ghOn())h+=`<div class="note w small">${old.length} older photos on the phone. Data → Share, then free up space.</div>`;if(el)el.innerHTML=h})();
   on('hSetup',()=>go('setup',{step:S.settings.setupDone?0:1}));on('hData',()=>go('data'));on('hPut',()=>go('putback'));on('hHow',()=>go('how'));
   setDock(`<button class="btn" id="dNew">+ New strawberry</button>`);on('dNew',()=>S.settings.setupDone?go('newitem'):go('setup',{step:1}));
 }
+
+/* ---------- v46: GitHub sync (research only). Every photo, mask, scoring sheet and all app data are pushed to a PRIVATE GitHub repo.
+   Token is kept only on this phone (localStorage key freshlight_gh), never in exports. Photos are marked gh=1 once pushed; nothing is deleted. ---------- */
+const GHK='freshlight_gh';
+const ghCfg=()=>{try{return JSON.parse(localStorage.getItem(GHK))||{}}catch(e){return{}}};
+const ghPut=o=>{try{localStorage.setItem(GHK,JSON.stringify(Object.assign(ghCfg(),o)))}catch(e){}};
+const ghOn=()=>{const c=ghCfg();return !!(c.repo&&c.token)};
+async function gh(path,opt={}){const c=ghCfg();const r=await fetch('https://api.github.com/repos/'+c.repo+path,{method:opt.method||'GET',cache:'no-store',
+  headers:Object.assign({'Authorization':'Bearer '+c.token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},opt.body?{'Content-Type':'application/json'}:{}),body:opt.body?JSON.stringify(opt.body):undefined});
+  if(!r.ok){const tx=await r.text().catch(()=>'');const e=new Error('GitHub '+r.status+' '+(tx.match(/"message":"([^"]*)/)||[,''])[1]);e.status=r.status;e.retry=+(r.headers.get('retry-after')||0);throw e}
+  return r.status===204?null:r.json()}
+async function b64(blob){const u=new Uint8Array(await blob.arrayBuffer());let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+const ghSafe=s=>String(s||'x').replace(/[^\w.-]+/g,'_');
+let ghBusy=false,ghTimer=null;
+function ghSoon(ms){try{if(!ghOn())return}catch(e){return}clearTimeout(ghTimer);const c=ghCfg(),wait=c.pauseUntil&&c.pauseUntil>Date.now()?c.pauseUntil-Date.now():(ms??5*60e3);ghTimer=setTimeout(()=>ghSync(false),wait)}
+async function ghSync(manual){if(!ghOn())return 'GitHub sync is not set up';if(ghBusy)return 'Sync already running';if(!navigator.onLine){ghSoon(60e3);return 'Offline: will sync later'}
+  ghBusy=true;let n=0;const br=ghCfg().branch||'main';
+  try{for(let loop=0;loop<50;loop++){
+      const all=await allPhotos(),todo=all.filter(p=>!p.gh).slice(0,30);
+      if(!todo.length&&ghCfg().synced===S.savedAt)break;
+      const ref=await gh('/git/ref/heads/'+br),head=ref.object.sha,cm=await gh('/git/commits/'+head),tree=[],idx=[];
+      const up=async(path,content,enc)=>{const b=await gh('/git/blobs',{method:'POST',body:{content,encoding:enc}});tree.push({path,mode:'100644',type:'blob',sha:b.sha});return b.sha};
+      for(const p of todo){const r={};for(const [k,v] of Object.entries(p)){if(v instanceof Blob||k==='thumb'||k==='gh')continue;r[k]=v}r.files={};
+        const dir=p.kind==='SHEET'?'sheets/':'photos/'+ghSafe(p.label||p.itemId)+'/';
+        if(p.blob instanceof Blob){const path=dir+ghSafe(p.name);r.files.blob={path,sha:await up(path,await b64(p.blob),'base64'),type:p.blob.type}}
+        if(p.mask instanceof Blob){const path=dir+ghSafe((p.meta&&p.meta.maskName)||p.name.replace(/\.\w+$/,'_mask.png'));r.files.mask={path,sha:await up(path,await b64(p.mask),'base64'),type:p.mask.type}}
+        idx.push(r)}
+      const stamp=new Date().toISOString().replace(/[:.]/g,'-'),savedAt=S.savedAt;
+      if(S.items.length||S.tests.length){/* never overwrite GitHub data with an empty phone (fresh install or after Delete everything) */
+      await up('data/app_data.json',JSON.stringify(S),'utf-8');
+      await up('data/scans.csv',csv(),'utf-8');await up('data/repeatability.csv',putBackCsv(),'utf-8');await up('data/pastbest.csv',pastBestCsv(),'utf-8')}
+      if(!tree.length){ghPut({synced:savedAt});break}
+      if(idx.length)await up('index/'+stamp+'.json',JSON.stringify(idx),'utf-8');
+      const t2=await gh('/git/trees',{method:'POST',body:{base_tree:cm.tree.sha,tree}});
+      const nc=await gh('/git/commits',{method:'POST',body:{message:'FreshLight sync '+stamp+' · '+todo.length+' photos · app v'+APP_VERSION,tree:t2.sha,parents:[head]}});
+      await gh('/git/refs/heads/'+br,{method:'PATCH',body:{sha:nc.sha}});
+      const fresh=new Map((await allPhotos()).map(p=>[p.id,p]));await putPhotos(todo.map(p=>Object.assign(fresh.get(p.id)||p,{gh:1})));
+      n+=todo.length;ghPut({synced:savedAt,last:new Date().toISOString(),err:'',pauseUntil:0});
+      if(todo.length<30&&S.savedAt===savedAt)break}
+    return n?'Synced '+n+' photos':'Up to date'}
+  catch(e){const pause=(e.status===403||e.status===429)?Date.now()+Math.max(e.retry*1000,10*60e3):0;ghPut({err:e.message+' · '+new Date().toLocaleTimeString(),pauseUntil:pause});ghSoon(pause?undefined:10*60e3);return 'Sync failed: '+e.message+(pause?' (will retry automatically)':'')}
+  finally{ghBusy=false;const el=$('#ghSt');if(el)el.innerHTML=await ghStatus()}}
+async function ghStatus(){if(!ghOn())return '<span class="fail">Not set up</span>';const c=ghCfg(),w=(await allPhotos()).filter(p=>!p.gh).length;
+  return (c.err?`<span class="fail">Last try failed:</span> ${esc(c.err)}<br>`:'')+`Last sync: ${c.last?new Date(c.last).toLocaleString():'never'} · ${w?`<b>${w} photos waiting</b>`:'all photos synced ✓'}`}
+async function blobFrom(b64s,type){const s=atob(b64s.replace(/\n/g,'')),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Blob([u],{type})}
+async function thumbFromBlob(b){try{const im=await createImageBitmap(b),c=document.createElement('canvas');c.width=320;c.height=Math.round(320*im.height/im.width);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}catch(e){return ''}}
+async function ghRestore(msg){const br=ghCfg().branch||'main',tr=await gh('/git/trees/'+br+'?recursive=1'),files=tr.tree.filter(x=>x.type==='blob');
+  const text=async sha=>{const b=await gh('/git/blobs/'+sha);return new TextDecoder().decode(new Uint8Array(await (await blobFrom(b.content,'')).arrayBuffer()))};
+  let recs=[];for(const f of files.filter(x=>/^index\/.*\.json$/.test(x.path))){msg.textContent='Reading index…';recs=recs.concat(JSON.parse(await text(f.sha)))}
+  const have=new Map((await allPhotos()).map(p=>[p.id,p]));recs=recs.filter(r=>!(have.get(r.id)&&have.get(r.id).blob));let n=0;
+  for(const r of recs){n++;msg.textContent='Restoring photo '+n+' of '+recs.length+'… (keep the app open)';const o=Object.assign({},r);delete o.files;o.blob=null;o.mask=null;o.outline=null;o.thumb='';
+    if(r.files&&r.files.blob){const b=await gh('/git/blobs/'+r.files.blob.sha);o.blob=await blobFrom(b.content,r.files.blob.type);if(r.kind!=='SHEET')o.thumb=await thumbFromBlob(o.blob)}
+    if(r.files&&r.files.mask){const b=await gh('/git/blobs/'+r.files.mask.sha);o.mask=await blobFrom(b.content,r.files.mask.type)}
+    o.gh=1;await putPhotos([o])}
+  const ad=files.find(x=>x.path==='data/app_data.json');let dataMsg='';
+  if(ad){const rem=JSON.parse(await text(ad.sha));if(!S.items.length||(rem.savedAt||0)>=(S.savedAt||0)){S=migrate(rem);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}ghPut({synced:S.savedAt});dataMsg=' Berries, scans and settings restored.'}else dataMsg=' Phone data is newer than GitHub, so it was kept.'}
+  return 'Restored '+recs.length+' photos.'+dataMsg}
+window.addEventListener('online',()=>ghSoon(30e3));
+setTimeout(()=>ghSoon(20e3),0);
 
 /* ---------- how it works (plain words, same formulas as the project plan, Section 4) ---------- */
 function vHow(){const N=viewsFor(FOOD);
@@ -642,10 +702,10 @@ function repHtml(r){return [['Exposure',r.exposure],['ISO',r.iso],['White balanc
 
 /* ---------- new item ---------- */
 function vNew(){
-  const everyday=S.settings.photoMode==='everyday',n=1+Math.max(0,...S.items.map(i=>parseInt(String(i.label).replace(/\D/g,''))||0)),quick=everyday?true:(ctx.quick??false);
+  const everyday=S.settings.photoMode==='everyday',quick=everyday?true:(ctx.quick??false),pre=quick?'BL':'BU',n=1+Math.max(0,...S.items.filter(i=>String(i.label).toUpperCase().startsWith(pre)).map(i=>parseInt(String(i.label).replace(/\D/g,''))||0));
   app.innerHTML=`<h1>New strawberry</h1>
   ${everyday?'':`<div class="seg" style="grid-template-columns:1fr 1fr"><button data-q="0" class="${quick?'':'on'}">Daily<br><span class="small">build</span></button><button data-q="1" class="${quick?'on':''}">One scan<br><span class="small">blind</span></button></div>`}
-  <label class="f" for="lbl">Label</label><input type="text" id="lbl" maxlength="8" value="${ctx.lbl||(quick?'C':'B')+String(n).padStart(2,'0')}">
+  <label class="f" for="lbl">Label</label><input type="text" id="lbl" maxlength="8" value="${ctx.lbl||pre+String(n).padStart(2,'0')}">
   <label class="f" for="pw">Purchase weight (g)</label><input type="number" step="0.1" id="pw" value="${ctx.pw||''}" placeholder="e.g. 18.4">`;
   const keep=()=>{ctx.lbl=$('#lbl').value;ctx.pw=$('#pw').value};
   app.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{keep();ctx.quick=b.dataset.q==='1';ctx.lbl='';vNew()});
@@ -699,10 +759,11 @@ function vScan(){
 function askWeigh(next){
   sheet(`<h2>Weigh and check</h2>
    <label class="f" for="wgt">Weight (g)</label><input type="number" step="0.1" min="0" inputmode="decimal" id="wgt" placeholder="e.g. 17.9">
-   <label class="f" for="rt">Room temperature (°F)</label><input type="number" step="0.1" inputmode="decimal" id="rt" value="${S.lastRoom??''}" placeholder="e.g. 70.5">
+   ${S.lastRoomDay===ds(today())?`<p class="small mute">Room today: ${S.lastRoom} °F <a href="#" id="rtc">change</a></p><input type="hidden" id="rt" value="${S.lastRoom}">`:`<label class="f" for="rt">Room temperature today (°F, once a day)</label><input type="number" step="0.1" inputmode="decimal" id="rt" value="" placeholder="e.g. 70.5">`}
    <label class="cb" style="margin-top:10px"><input type="checkbox" id="mld"> Mold or fuzz (past best: bag and throw away)</label>
    <div class="grid2" style="margin-top:12px"><button class="btn alt" id="skp">Skip</button><button class="btn" id="ok">Save scan</button></div>`,(d,close)=>{
-    const done=w=>{const rt=parseFloat(d.querySelector('#rt').value);if(rt>0){S.lastRoom=rt}ctx.weigh={w,mold:d.querySelector('#mld').checked,room:rt>0?rt:null};close();next()};
+    const rc=d.querySelector('#rtc');if(rc)rc.onclick=e=>{e.preventDefault();const r=d.querySelector('#rt');r.type='number';r.step='0.1';r.className='';rc.parentNode.replaceWith(r)};
+    const done=w=>{const rt=parseFloat(d.querySelector('#rt').value);if(rt>0){S.lastRoom=rt;S.lastRoomDay=ds(today())}ctx.weigh={w,mold:d.querySelector('#mld').checked,room:rt>0?rt:null};close();next()};
     d.querySelector('#ok').onclick=()=>{const v=parseFloat(d.querySelector('#wgt').value);done(v>0?Math.round(v*10)/10:null)};
     d.querySelector('#skp').onclick=()=>done(null)})}
 async function finishScan(W,it,food){
@@ -793,7 +854,7 @@ function vPutBack(){
   const t=ctx.id?S.tests.find(x=>x.id===ctx.id):null;
   if(!t){
     app.innerHTML=`<h1>Repeatability test</h1><p class="mute">Same berry, same side up. Take it out and put it back 5 times. No rolling.</p>
-    ${S.tests.map(x=>`<button class="item" data-t="${x.id}"><span class="av">${esc(x.label.slice(0,3))}</span><span class="grow"><b>${x.mode==='same'?'Same side':'4 sides'}</b><br><span class="small mute">${nice(x.date)} · ${x.rounds.length} of 5</span></span></button>`).join('')}
+    ${S.tests.map(x=>`<button class="item" data-t="${x.id}"><span class="av">${esc(x.label.slice(0,4))}</span><span class="grow"><b>${x.mode==='same'?'Same side':'4 sides'}</b><br><span class="small mute">${nice(x.date)} · ${x.rounds.length} of 5</span></span></button>`).join('')}
     <label class="f" for="wl">Label</label><input type="text" id="wl" maxlength="8" value="R${S.tests.length+1}">
     <details style="margin-top:12px"><summary class="small mute">Extra: 4-side test (rolls the berry)</summary><button class="btn alt" id="st4" style="margin-top:8px">Start 4-side test</button></details>`;
     app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>go('putback',{id:b.dataset.t}));
@@ -863,6 +924,12 @@ function vData(){
   const w=S.settings.err,LN=S.settings.line,nScans=S.items.reduce((a,i)=>a+i.scans.length,0);
   const det=(t,body)=>`<details class="card"><summary><b>${t}</b></summary><div style="margin-top:8px">${body}</div></details>`;
   app.innerHTML=`<h1>Data</h1>
+  <div class="card"><b>GitHub backup (research)</b><p class="small mute" style="margin:2px 0 8px">Every photo and all data go to your private GitHub repo by themselves (about every 5 minutes). Nothing is lost if the app is deleted.</p>
+   <p class="small" id="ghSt">…</p>
+   ${ghOn()?`<div class="grid2"><button class="btn" id="ghN">Sync now</button><button class="btn alt" id="ghR">Restore from GitHub</button></div><details><summary class="small mute">Settings</summary><p class="small">Repo: ${esc(ghCfg().repo)} · branch ${esc(ghCfg().branch||'main')}</p><button class="btn alt" id="ghX">Change or disconnect</button></details>`
+   :`<label class="f" for="ghRepo">Repo (owner/name)</label><input type="text" id="ghRepo" placeholder="yourname/freshlight-data" autocapitalize="off">
+   <label class="f" for="ghTok">Token (fine-grained, this repo only)</label><input type="password" id="ghTok" autocomplete="off">
+   <button class="btn" id="ghS" style="margin-top:10px">Connect and test</button>`}<p class="small" id="ghMsg"></p></div>
   <div class="card"><b>Send to Claude</b><p class="small mute" style="margin:2px 0 8px">One zip → Downloads → Drive folder “FreshLight data”.</p>
    <div class="grid2"><button class="btn" id="eaA">Everything + photos</button><button class="btn alt" id="eaS">Settings + numbers</button></div><p class="small" id="eaMsg"></p></div>
   <div class="card"><b>Share</b><p class="small mute" style="margin:2px 0 8px">Pick Drive → folder “FreshLight data”.</p>
@@ -883,7 +950,17 @@ function vData(){
   ${det('More',`<button class="btn alt" id="blind">Blind scoring pack (zip)</button><button class="btn alt" id="cp" style="margin-top:8px">Copy scans CSV</button>
    <label class="f" for="imp">Restore from a scans CSV</label><textarea id="imp"></textarea><button class="btn alt" id="im" style="margin-top:8px">Restore</button>
    <div class="grid2" style="margin-top:10px"><button class="btn alt" id="dm">${S.items.some(i=>i.demo)?'Delete examples':'Load examples'}</button><button class="btn danger" id="wipe">Delete all data</button></div>`)}
-  <p class="small mute">${S.items.length} berries · ${nScans} scans · ${S.tests.length} tests · data stays on this phone.</p>`;
+  <p class="small mute">${S.items.length} berries · ${nScans} scans · ${S.tests.length} tests · ${ghOn()?'copied to your private GitHub repo':'data stays on this phone'}.</p>`;
+  ghStatus().then(h=>{const e=$('#ghSt');if(e)e.innerHTML=h});
+  on('ghS',async()=>{const repo=($('#ghRepo').value||'').trim().replace(/^https?:\/\/github.com\//,'').replace(/\.git$/,'').replace(/\/$/,''),token=($('#ghTok').value||'').trim(),m=$('#ghMsg');
+    if(!/^[\w.-]+\/[\w.-]+$/.test(repo)||!token){m.textContent='Enter the repo as owner/name and the token.';return}
+    ghPut({repo,token,branch:'main',err:''});m.textContent='Testing…';
+    try{const r=await gh('');if(!r.private){m.innerHTML='<span class="fail">This repo is PUBLIC. Make it private first.</span>';ghPut({repo:'',token:''});return}ghPut({branch:r.default_branch||'main'});await gh('/git/ref/heads/'+(r.default_branch||'main'));m.textContent='Connected. First sync…';const s=await ghSync(true);vData();$('#ghMsg').textContent=s}
+    catch(e){ghPut({repo:'',token:''});m.innerHTML='<span class="fail">'+esc(e.message)+'</span> '+(e.status===409||e.status===404?'(Is the repo created WITH a README, and does the token have Contents: Read and write?)':'')}});
+  on('ghN',async()=>{$('#ghMsg').textContent='Syncing…';$('#ghMsg').textContent=await ghSync(true)});
+  on('ghR',()=>sheet(`<h2>Restore from GitHub?</h2><p class="mute">Brings back every photo and, if GitHub is newer, all berries, scans and settings. Photos already on the phone are kept. Can take a while; keep the app open.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn" id="yes">Restore</button></div><p class="small" id="rsM"></p>`,(d,close)=>{d.querySelector('#no').onclick=close;
+    d.querySelector('#yes').onclick=async()=>{const m=d.querySelector('#rsM');try{m.textContent=await ghRestore(m)}catch(e){m.textContent='Stopped: '+e.message+'. Tap Restore again later; it continues where it stopped.'}}}));
+  on('ghX',()=>sheet(`<h2>Disconnect GitHub?</h2><p class="mute">Nothing is deleted on the phone or on GitHub. You can connect again with a new token.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Disconnect</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;d.querySelector('#yes').onclick=()=>{ghPut({repo:'',token:''});close();vData()}}));
   on('eaA',()=>exportAll(true,$('#eaMsg')));on('eaS',()=>exportAll(false,$('#eaMsg')));
   on('dlc',()=>{$('#cpMsg').textContent=dl(csv(),'freshlight-scans-'+ds(today())+'.csv')?'':''});
   on('bs',()=>go('blind',{}));
@@ -907,7 +984,7 @@ function vData(){
   on('delSh',()=>sheet(`<h2>Delete scoring sheets?</h2><p class="mute">Only after blind scoring (and the re-score check) is finished and the past-best CSV is saved on your computer.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Delete</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
     d.querySelector('#yes').onclick=async()=>{const sh=(await allPhotos()).filter(p=>!isPhoto(p));await delPhotos(sh.map(p=>p.id));close();vData()}}));
   on('delEx',()=>sheet(`<h2>Delete exported photos?</h2><p class="mute">Full photos you have already exported are removed from the app. Previews and all numbers stay. Only do this after the zip is safely on your computer or Google Drive.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Delete</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
-    d.querySelector('#yes').onclick=async()=>{const ex=(await allPhotos()).filter(p=>p.blob&&p.exported&&isPhoto(p));await putPhotos(ex.map(p=>Object.assign(p,{blob:null})));close();vData();$('#phMsg').textContent=ex.length+' full photos removed; previews kept.'}}));
+    d.querySelector('#yes').onclick=async()=>{const ex=(await allPhotos()).filter(p=>p.blob&&p.exported&&isPhoto(p)&&(p.gh||!ghOn()));await putPhotos(ex.map(p=>Object.assign(p,{blob:null})));close();vData();$('#phMsg').textContent=ex.length+' full photos removed; previews kept.'}}));
   on('sv',()=>{const g=id=>parseFloat($('#'+id).value);if(g('wg')>0)w[FOOD].glow=g('wg');if(g('wlk')>0)w[FOOD].look=g('wlk');
     S.settings.wlimit=S.settings.wlimit||{};S.settings.wlimit[FOOD]=g('wx')>0?g('wx'):null;
     const num=id=>{const v=parseFloat($('#'+id).value);return isFinite(v)?v:null};S.settings.line={uv:{m:num('um'),c:num('uc')},white:{m:num('wm'),c:num('wc')}};save();$('#sv').textContent='Saved'});
