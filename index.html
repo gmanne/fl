@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#4A33C9">
+<meta name="theme-color" content="#5A1A8C">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -21,10 +21,10 @@
    COLOUR and TYPE: pale ground, ink, violet accent (UV), green/amber/red status; IBM Plex Sans + Mono for numbers.
    LAYOUT: one column, sticky top bar, big bottom action button within thumb reach. */
 :root{color-scheme:light dark;
---bg:light-dark(#F5F6F2,#101512);--card:light-dark(#FFFFFF,#18201B);--ink:light-dark(#17211C,#E9EEE9);--mute:light-dark(#4F5B54,#A9B4AD);
---line:light-dark(#D9DDD6,#2C3630);--acc:#4A33C9;--acc2:light-dark(#4A33C9,#9C8BFF);--accbg:light-dark(#EFECFF,#251F4A);
---ok:light-dark(#1E7A4C,#5FD39A);--okbg:light-dark(#DDF0E4,#163325);--warn:light-dark(#8A5300,#F2B24C);--warnbg:light-dark(#FCEFD6,#3A2A0E);
---bad:light-dark(#A3231B,#FF8A80);--badbg:light-dark(#FBE3DE,#3D1714);--soft:light-dark(#E7EAE3,#222B25)}
+--bg:light-dark(#F5F6F2,#101512);--card:light-dark(#FFFFFF,#18201B);--ink:light-dark(#1F1A24,#EEE9F2);--mute:light-dark(#4F5B54,#A9B4AD);
+--line:light-dark(#D9DDD6,#2C3630);--acc:#5A1A8C;--acc2:light-dark(#5A1A8C,#C49BFF);--accbg:light-dark(#F4EFFA,#2A1840);
+--ok:light-dark(#2E7D1F,#7BD65F);--okbg:light-dark(#E3F2DC,#18301A);--warn:light-dark(#8A5300,#F2B24C);--warnbg:light-dark(#FCEFD6,#3A2A0E);
+--bad:light-dark(#D42030,#FF8A8F);--badbg:light-dark(#FCE4E6,#3D1418);--soft:light-dark(#E7EAE3,#222B25)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'IBM Plex Sans',system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
@@ -71,7 +71,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .list li{margin:8px 0}
 label.cb{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}label.cb input{width:22px;height:22px}
 label.f{display:block;font-size:14px;font-weight:600;margin:12px 0 6px}
-input[type=text],input[type=number],select,textarea{width:100%;font:16px 'IBM Plex Sans',system-ui,sans-serif;padding:12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);min-height:48px}
+input[type=text],input[type=number],input[type=password],select,textarea{width:100%;font:16px 'IBM Plex Sans',system-ui,sans-serif;padding:12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);min-height:48px}
 textarea{min-height:120px;font-family:'IBM Plex Mono';font-size:13px}
 .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .seg button{min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font:600 15px 'IBM Plex Sans',system-ui,sans-serif;cursor:pointer}
@@ -90,7 +90,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;b
 </style>
 </head>
 <body>
-<header class="bar"><button id="back" aria-label="Back" hidden>‹</button><div class="brand" id="ttl">FreshLight</div><span class="chip" id="mode" hidden></span></header>
+<header class="bar"><button id="back" aria-label="Back" hidden>‹</button><img id="logo" src="icon-192.png" alt="" width="34" height="34" style="border-radius:9px;flex:none"><div class="brand" id="ttl">FreshLight</div><span class="chip" id="mode" hidden></span></header>
 <main id="app"></main>
 <div class="dock" id="dock"></div>
 <input type="file" id="file" accept="image/*" capture="environment" hidden>
@@ -100,7 +100,7 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='46';
+const APP_VERSION='47';
 /* Box: berry circle in the middle; ONE swatch behind it: 18% gray card (B). v37: no highlighter (it maxed out under UV). v38: the gray card is the ruler for BOTH lights: UV glow = berry MGV ÷ gray MGV in the UV photo (the card reflects the UV LED's faint violet light), white brightness = berry MGV ÷ gray MGV in the white photo. */
 const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
 const ROI_NAME={food:'Berry circle',B:'Gray card'};
@@ -501,7 +501,7 @@ function setDock(html,two){dock.innerHTML=html?'<div class="in'+(two?' two':'')+
 function mountCam(){const slot=app.querySelector('[data-cam]');if(slot){slot.replaceWith(box);drawOv()}}
 function on(id,fn){const e=document.getElementById(id);if(e)e.onclick=fn}
 function render(){
-  $('#back').hidden=view==='home';$('#ttl').textContent={home:'FreshLight',setup:'Setup',scan:'Scan',result:'Result',item:'History',data:'Data',newitem:'New strawberry',putback:'Repeatability',how:'Help',blind:'Blind scoring'}[view]||'FreshLight';
+  $('#back').hidden=view==='home';$('#logo').hidden=view!=='home';$('#ttl').textContent={home:'FreshLight',setup:'Setup',scan:'Scan',result:'Result',item:'History',data:'Data',newitem:'New strawberry',putback:'Repeatability',how:'Help',blind:'Blind scoring'}[view]||'FreshLight';
   ({home:vHome,setup:vSetup,newitem:vNew,scan:vScan,result:vResult,item:vItem,data:vData,putback:vPutBack,how:vHow,blind:vBlind})[view]();setMode();
 }
 function sheet(html,bind){const d=document.createElement('div');d.className='sheet';d.innerHTML='<div class="in">'+html+'</div>';document.body.appendChild(d);d.addEventListener('click',e=>{if(e.target===d)d.remove()});bind(d,()=>d.remove())}
