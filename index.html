@@ -100,7 +100,7 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='41';
+const APP_VERSION='45';
 /* Box: berry circle in the middle; ONE swatch behind it: 18% gray card (B). v37: no highlighter (it maxed out under UV). v38: the gray card is the ruler for BOTH lights: UV glow = berry MGV ÷ gray MGV in the UV photo (the card reflects the UV LED's faint violet light), white brightness = berry MGV ÷ gray MGV in the white photo. */
 const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
 const ROI_NAME={food:'Berry circle',B:'Gray card'};
@@ -281,29 +281,70 @@ function pickPhoto(){return new Promise(res=>{const f=$('#file');f.value='';f.on
 /* Which pixels are berry? (v36) Decided on the WHITE photo by COLOR, then the same pixels are used in the UV photo of the same side.
    Kept: red pixels (red clearly higher than green and blue) inside the circle box.
    Left out: floor (gray), green top (green), seeds and glare (yellow/white, or any channel 245+), and a thin rim at the berry edge. */
-function fruitMask(w){const{w:W,h:H,d}=w.fp,n=W*H,cx=W/2,cy=H/2,R2=(Math.min(W,H)/2)**2;let m=new Uint8Array(n),cnt=0;
-  for(let i=0;i<n;i++){const x=i%W,y=(i/W)|0;if((x-cx)**2+(y-cy)**2>R2)continue;const r=d[4*i],g=d[4*i+1],b=d[4*i+2];
-    if(Math.max(r,g,b)>=245)continue;if(r>=50&&r>1.3*g&&r>1.3*b){m[i]=1;cnt++}}
-  const it=Math.max(1,Math.round(.03*2*Math.sqrt(cnt/Math.PI)));
-  for(let k=0;k<it;k++){const o=new Uint8Array(n);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;o[i]=m[i]&m[i-1]&m[i+1]&m[i-W]&m[i+W]}m=o}
-  return m}
+/* v43: berry OUTLINE (like the Kyoto UV-imaging papers: the whole strawberry surface cut out from the background on the colour photo).
+   Inside the berry circle: a red-channel threshold (Otsu, kept between 20 and 40) separates the berry from the black felt; leaves (clearly greener than red) are left out;
+   seeds and dark spots inside the berry are filled in (they are part of the berry); only the biggest piece is kept; a thin rim (3%) is trimmed.
+   Glare (any channel 245+) stays in the shape but is skipped when measuring. */
+function boxSum(m,W,H,r){const I=new Int32Array((W+1)*(H+1));for(let y=0;y<H;y++){let row=0;for(let x=0;x<W;x++){row+=m[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+row}}
+  const o=new Int32Array(W*H);for(let y=0;y<H;y++){const y0=Math.max(0,y-r),y1=Math.min(H,y+r+1);for(let x=0;x<W;x++){const x0=Math.max(0,x-r),x1=Math.min(W,x+r+1);o[y*W+x]=I[y1*(W+1)+x1]-I[y0*(W+1)+x1]-I[y1*(W+1)+x0]+I[y0*(W+1)+x0]}}return o}
+function dilate(m,W,H,r){const c=boxSum(m,W,H,r),o=new Uint8Array(W*H);for(let i=0;i<o.length;i++)o[i]=c[i]>0?1:0;return o}
+function erode(m,W,H,r){const c=boxSum(m,W,H,r),o=new Uint8Array(W*H),full=(2*r+1)**2;for(let y=r;y<H-r;y++)for(let x=r;x<W-r;x++){const i=y*W+x;o[i]=c[i]===full?1:0}return o}
+function otsu(h,n){let sum=0;for(let t=0;t<256;t++)sum+=t*h[t];let sB=0,wB=0,best=0,T=40;for(let t=0;t<256;t++){wB+=h[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=t*h[t];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)**2;if(v>best){best=v;T=t}}return T}
+const isLeaf=(r,g,b)=>g>1.1*r&&g>=b;
+function fruitMask(w){const{w:W,h:H,d}=w.fp,n=W*H,cx=W/2,cy=H/2,R2=(Math.min(W,H)/2)**2;
+  const inC=new Uint8Array(n),h=new Uint32Array(256);let nc=0;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){if((x-cx)**2+(y-cy)**2>R2)continue;const i=y*W+x;inC[i]=1;h[d[4*i]]++;nc++}
+  const T=clamp(otsu(h,nc),20,40);   /* felt reads under 10; the berry edge 40+ (the Otsu split alone can cut into the darker red edge) */
+  let m=new Uint8Array(n);for(let i=0;i<n;i++){if(!inC[i])continue;const r=d[4*i],g=d[4*i+1],b=d[4*i+2];if(r>=T&&!isLeaf(r,g,b))m[i]=1}
+  const rc=Math.max(2,Math.round(.01*Math.min(W,H)));m=erode(dilate(m,W,H,rc),W,H,rc);                 // close small gaps (seeds)
+  const lab=new Int32Array(n),q=new Int32Array(n);let best=0,bestId=0,id=0;                               // keep the biggest piece
+  for(let i=0;i<n;i++){if(!m[i]||lab[i])continue;id++;let qh=0,qt=0,sz=0;q[qt++]=i;lab[i]=id;
+    while(qh<qt){const k=q[qh++];sz++;const x=k%W,y=(k/W)|0;
+      if(x>0&&m[k-1]&&!lab[k-1]){lab[k-1]=id;q[qt++]=k-1}if(x<W-1&&m[k+1]&&!lab[k+1]){lab[k+1]=id;q[qt++]=k+1}
+      if(y>0&&m[k-W]&&!lab[k-W]){lab[k-W]=id;q[qt++]=k-W}if(y<H-1&&m[k+W]&&!lab[k+W]){lab[k+W]=id;q[qt++]=k+W}}
+    if(sz>best){best=sz;bestId=id}}
+  for(let i=0;i<n;i++)m[i]=lab[i]===bestId&&bestId?1:0;
+  const out=new Uint8Array(n);let qh=0,qt=0;                                                              // fill holes: anything not reachable from the edge
+  const push=k=>{if(!m[k]&&!out[k]){out[k]=1;q[qt++]=k}};for(let x=0;x<W;x++){push(x);push((H-1)*W+x)}for(let y=0;y<H;y++){push(y*W);push(y*W+W-1)}
+  while(qh<qt){const k=q[qh++],x=k%W,y=(k/W)|0;if(x>0)push(k-1);if(x<W-1)push(k+1);if(y>0)push(k-W);if(y<H-1)push(k+W)}
+  let cnt=0;for(let i=0;i<n;i++){m[i]=out[i]?0:1;if(m[i]&&!inC[i])m[i]=0;if(m[i]){const r=d[4*i],g=d[4*i+1],b=d[4*i+2];if(isLeaf(r,g,b)&&r<T)m[i]=0}cnt+=m[i]}
+  const rim=Math.max(1,Math.round(.03*2*Math.sqrt(cnt/Math.PI))),me=erode(m,W,H,rim);
+  let ring=0,hit=0;const r0=Math.min(W,H)/2;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const dd=Math.sqrt((x-cx)**2+(y-cy)**2);if(dd>r0-.06*r0*2&&dd<=r0-.02*r0*2){ring++;if(me[y*W+x])hit++}}
+  me.edge=ring?hit/ring:0;return me}   /* edge = share of a ring just inside the circle edge covered by the outline (a big share = background not dark, outline spilled) */
 /* clipped share of the berry-circle pixels (any channel 250+): used to stop over-exposure when locking the camera */
 /* brightness of the brightest 2% of the berry-circle pixels (highest channel), used to set the exposure */
 function topBright(g){const{w:W,h:H,d}=g.fp,cx=W/2,cy=H/2,R2=(Math.min(W,H)/2)**2,hist=new Uint32Array(256);let n=0;for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){if((x-cx)**2+(y-cy)**2>R2)continue;const i=y*W+x;hist[Math.min(255,Math.round(Math.max(d[4*i],d[4*i+1],d[4*i+2])))]++;n++}let a=0;for(let v=255;v>=0;v--){a+=hist[v];if(a>=n*.02)return v}return 0}
+/* mean MGV of every pixel in the berry circle (used by the dark check) */
+function circMean(g){const{w:W,h:H,d}=g.fp,cx=W/2,cy=H/2,R2=(Math.min(W,H)/2)**2;let s=0,n=0;for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){if((x-cx)**2+(y-cy)**2>R2)continue;const i=y*W+x;s+=(d[4*i]+d[4*i+1]+d[4*i+2])/3;n++}return n?s/n:0}
 function clipFrac(g){const{w:W,h:H,d}=g.fp,cx=W/2,cy=H/2,R2=(Math.min(W,H)/2)**2;let c=0,n=0;for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){if((x-cx)**2+(y-cy)**2>R2)continue;const i=y*W+x;n++;if(Math.max(d[4*i],d[4*i+1],d[4*i+2])>=250)c++}return n?c/n:0}
 /* berry mask as a black-and-white PNG the same size as the saved photo (white = measured pixels), for the ImageJ check */
 async function maskPng(m,g){const q=g.q,fr=g.fr,c=document.createElement('canvas');c.width=q.w;c.height=q.h;const x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,q.w,q.h);
   const im=x.getImageData(0,0,q.w,q.h),W=g.fp.w,ox=fr.x0-q.x,oy=fr.y0-q.y;for(let i=0;i<m.length;i++){if(!m[i])continue;const X=ox+i%W,Y=oy+((i/W)|0);if(X<0||Y<0||X>=q.w||Y>=q.h)continue;const j=4*(Y*q.w+X);im.data[j]=im.data[j+1]=im.data[j+2]=255}
   x.putImageData(im,0,0);return new Promise(r=>c.toBlob(r,'image/png'))}
-function maskedGray(fp,m,uvGlare){const d=fp.d;let s=0,r=0,g=0,b=0,c=0;for(let i=0;i<m.length;i++){if(!m[i])continue;if(uvGlare&&Math.max(d[4*i],d[4*i+1],d[4*i+2])>=250)continue;s+=(d[4*i]+d[4*i+1]+d[4*i+2])/3;r+=d[4*i];g+=d[4*i+1];b+=d[4*i+2];c++}
-  return c?{gray:s/c,rgb:[r/c,g/c,b/c],n:c}:{gray:0,rgb:[0,0,0],n:0}}
+/* v43: mean MGV of the berry plus the mean of its darkest 10% / 20% and brightest 10% / 20% pixels (glare skipped: 250+ in UV, 245+ in white) */
+/* v44: a COPY of the white photo with the berry outline drawn in white (…_W_outline.jpg). The original photo stays untouched for measuring and the ImageJ check. */
+async function outlineJpg(m,g){try{const q=g.q,fr=g.fr,W=g.fp.w,H=g.fp.h,bmp=await createImageBitmap(g.blob),c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;const x=c.getContext('2d');x.drawImage(bmp,0,0);
+  const im=x.getImageData(0,0,c.width,c.height),sx=c.width/q.w,sy=c.height/q.h,ox=fr.x0-q.x,oy=fr.y0-q.y,t=Math.max(2,Math.round(c.width/300));
+  for(let y=1;y<H-1;y++)for(let X=1;X<W-1;X++){const i=y*W+X;if(!m[i]||(m[i-1]&&m[i+1]&&m[i-W]&&m[i+W]))continue;const px=Math.round((ox+X)*sx),py=Math.round((oy+y)*sy);
+    for(let dy=-t;dy<=t;dy++)for(let dx=-t;dx<=t;dx++){const a=px+dx,b=py+dy;if(a<0||b<0||a>=c.width||b>=c.height)continue;const j=4*(b*c.width+a);im.data[j]=im.data[j+1]=im.data[j+2]=255}}
+  x.putImageData(im,0,0);return await new Promise(r=>c.toBlob(r,'image/jpeg',.85))}catch(e){return null}}
+function maskedGray(fp,m,uv){const d=fp.d,lim=uv?250:245;let r=0,g=0,b=0,c=0;const v=new Float32Array(m.length);
+  for(let i=0;i<m.length;i++){if(!m[i])continue;const R=d[4*i],G=d[4*i+1],B=d[4*i+2];if(Math.max(R,G,B)>=lim)continue;v[c++]=(R+G+B)/3;r+=R;g+=G;b+=B}
+  if(!c)return {gray:0,rgb:[0,0,0],n:0,d10:0,d20:0,b10:0,b20:0};const a=v.subarray(0,c).sort();let s=0;for(let i=0;i<c;i++)s+=a[i];
+  const lo=f=>{const k=Math.max(1,Math.round(c*f));let t=0;for(let i=0;i<k;i++)t+=a[i];return t/k},hi=f=>{const k=Math.max(1,Math.round(c*f));let t=0;for(let i=c-k;i<c;i++)t+=a[i];return t/k};
+  return {gray:s/c,rgb:[r/c,g/c,b/c],n:c,d10:lo(.1),d20:lo(.2),b10:hi(.1),b20:hi(.2)}}
+/* the 8 extra numbers (berry part ÷ gray card), keys: g = UV glow, l = white-light brightness; D = darkest, B = brightest */
+const XK=['gD10','gD20','gB10','gB20','lD10','lD20','lB10','lB20'];
+const XNAME={gD10:'UV darkest 10%',gD20:'UV darkest 20%',gB10:'UV brightest 10%',gB20:'UV brightest 20%',lD10:'White darkest 10%',lD20:'White darkest 20%',lB10:'White brightest 10%',lB20:'White brightest 20%'};
+const avgX=list=>{const o={};for(const k of XK){const v=list.map(x=>x&&x[k]).filter(z=>z!=null);o[k]=v.length?avg(v):null}return o};
 function maskPreview(fp,m){const c=document.createElement('canvas');c.width=fp.w;c.height=fp.h;const x=c.getContext('2d'),im=x.createImageData(fp.w,fp.h);
   for(let i=0;i<m.length;i++){if(m[i]){im.data[4*i]=fp.d[4*i];im.data[4*i+1]=fp.d[4*i+1];im.data[4*i+2]=fp.d[4*i+2]}else{const g=(fp.d[4*i]+fp.d[4*i+1]+fp.d[4*i+2])/3*.3;im.data[4*i]=im.data[4*i+1]=im.data[4*i+2]=g}im.data[4*i+3]=255}x.putImageData(im,0,0);return c.toDataURL('image/jpeg',.8)}
 /* one side = one UV photo + one white photo, fruit not moved in between */
 function sideNumbers(food,u,w){const m=fruitMask(w),fu=maskedGray(u.fp,m,true),fw=maskedGray(w.fp,m,false);
   const gu=lum(u.m.B),B=lum(w.m.B);  /* v38: same formula for both lights: berry MGV ÷ gray card MGV from the same photo */
-  return {glow:fu.gray/Math.max(1,gu),look:fw.gray/Math.max(1,B),fruitUV:fu.gray,fruitW:fw.gray,gu,B,n:fw.n,
-    uvRGB:fu.rgb,wRGB:fw.rgb,Bw:w.m.B,preview:maskPreview(w.fp,m),mask:m}}
+  const G=Math.max(1,gu),Bb=Math.max(1,B),x={gD10:fu.d10/G,gD20:fu.d20/G,gB10:fu.b10/G,gB20:fu.b20/G,lD10:fw.d10/Bb,lD20:fw.d20/Bb,lB10:fw.b10/Bb,lB20:fw.b20/Bb};
+  return {glow:fu.gray/G,look:fw.gray/Bb,x,fruitUV:fu.gray,fruitW:fw.gray,gu,B,n:fw.n,
+    uvRGB:fu.rgb,wRGB:fw.rgb,Bw:w.m.B,preview:maskPreview(w.fp,m),mask:m,edge:m.edge||0}}
 const fmtExp=e=>{const s=e*1e-4;return s>=1?s.toFixed(1)+' s':'1/'+Math.round(1/s)+' s'};
 /* v38b: each setting goes in its OWN advanced set. One set is all-or-nothing, so one setting the phone rejects (focus, white balance) used to cancel the exposure too and the UV photo came out black.
    Then the app checks that the camera really uses the locked exposure, and tries again if not. Returns true when the exposure matches. */
@@ -405,7 +446,7 @@ const META_H=['file','item','food','date','day','side','photo','time','camera_mo
 const metaRow=p=>{const s=(p.meta&&p.meta.settings)||{},m=p.meta||{};return[p.name,p.label,p.food,p.date,p.day,p.side||'',p.kind,m.time,m.cameraMode,s.exposure,s.iso,s.wb,s.focus,m.fruitGray!=null?m.fruitGray.toFixed(2):'',m.swatchGray!=null?m.swatchGray.toFixed(2):'',m.value!=null?m.value.toFixed(5):'',m.n||'',...(m.sw?[m.sw.x,m.sw.y,m.sw.w,m.sw.h]:['','','','']),m.maskName||'',m.checks,m.actual&&m.actual.exposureTime?fmtExp(m.actual.exposureTime):'',m.actual&&m.actual.iso?Math.round(m.actual.iso):''].map(cell).join(',')};
 async function exportZip(list,zipName,info){if(!list.length){info.textContent='No full photos to export.';return}
   info.textContent='Packing '+list.length+' photos…';const folder=zipName.replace(/\.zip$/,'')+'/',files=[];
-  for(const p of list){files.push({name:folder+p.name,data:new Uint8Array(await p.blob.arrayBuffer())});if(p.mask&&p.meta&&p.meta.maskName)files.push({name:folder+p.meta.maskName,data:new Uint8Array(await p.mask.arrayBuffer())})}
+  for(const p of list){files.push({name:folder+p.name,data:new Uint8Array(await p.blob.arrayBuffer())});if(p.mask&&p.meta&&p.meta.maskName)files.push({name:folder+p.meta.maskName,data:new Uint8Array(await p.mask.arrayBuffer())});if(p.outline&&p.meta&&p.meta.outlineName)files.push({name:folder+p.meta.outlineName,data:new Uint8Array(await p.outline.arrayBuffer())})}
   files.push({name:folder+'IMAGEJ_CHECK.txt',data:txt(IJ_HOW)});
   files.push({name:folder+'metadata.csv',data:txt([META_H.join(','),...list.map(metaRow)].join('\n'))});
   info.textContent='';let once=false;
@@ -413,7 +454,7 @@ async function exportZip(list,zipName,info){if(!list.length){info.textContent='N
 function askFree(list){const mb=list.reduce((a,p)=>a+(p.size||0),0);
   sheet(`<h2>Free up space?</h2><p class="mute">Delete these ${list.length} photos (${fmtMB(mb)}) from the phone? Numbers stay.</p><div class="grid2"><button class="btn alt" id="no">Later</button><button class="btn danger" id="yes">Delete now</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
     d.querySelector('#yes').onclick=async()=>{await putPhotos(list.map(p=>Object.assign(p,{blob:null})));close();render()}})}
-const IJ_HOW='ImageJ check (same pixels as the app)\nSwatch: open the photo, Edit > Selection > Specify, type swatch_x, swatch_y, swatch_w, swatch_h from metadata.csv, then Analyze > Measure (Mean).\nBerry: open berry_mask_file, Edit > Selection > Create Selection; open the photo, Edit > Selection > Restore Selection; Analyze > Measure.\nSet Measurements must include Mean gray value. The app uses (R+G+B)/3 = ImageJ default (Weighted RGB Conversions OFF). UV photos: the app also leaves out berry pixels of 250+, so the UV berry value can differ slightly if many pixels are maxed out.\n';
+const IJ_HOW='ImageJ check (same pixels as the app)\nSwatch: open the photo, Edit > Selection > Specify, type swatch_x, swatch_y, swatch_w, swatch_h from metadata.csv, then Analyze > Measure (Mean).\nBerry: open berry_mask_file (…_W_mask.png), Edit > Selection > Create Selection (if the black part is selected: Edit > Selection > Make Inverse); open the photo (…_W.jpg or …_UV.jpg), Edit > Selection > Restore Selection; Analyze > Measure. Compare Mean with fruit_mgv in photos_metadata.csv.\nThe …_W_outline.jpg files are only for looking (white line = berry outline); do not measure them.\nSet Measurements must include Mean gray value. The app uses (R+G+B)/3 = ImageJ default (Weighted RGB Conversions OFF). Glare: the app leaves out berry pixels with any channel 245+ (white) or 250+ (UV), so its value can differ slightly from ImageJ if many pixels are maxed out.\nDarkest/brightest 10% and 20%: after Measure, Analyze > Histogram of the selection, or sort the pixel values in a spreadsheet and average the lowest/highest tenth or fifth.\n';
 const RUBRIC='Visual quality score: score each sheet 0-3 using only what you see. Look at all 4 sides; the worst side decides the score.\nStrawberry: 0 Fresh (plump, even red, no wrinkles, no leaking, no mold); 1 Small change (a little duller or darker than its first photo, but still plump); 2 Clear change (a dull or dark spot, or a little wrinkly; no leaking and no mold); 3 Past best (a dark, mushy-looking spot, leaking juice, or any mold).\n';
 async function blindPack(list,info){if(!list.length){info.textContent='No scoring sheets to pack yet.';return}
   info.textContent='Packing '+list.length+' scoring sheets…';const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',used=new Set(),code=()=>{let c;do{c=Array.from({length:4},()=>A[Math.floor(Math.random()*A.length)]).join('')}while(used.has(c));used.add(c);return c};
@@ -490,7 +531,8 @@ function vHow(){const N=viewsFor(FOOD);
   const c=(t,b)=>`<div class="card"><b>${t}</b><p class="small" style="margin:4px 0 0">${b}</p></div>`;
   app.innerHTML=`<h1>Help</h1>
   ${c('Scan','Berry on its side, tip at the door mark. 1 UV + 1 white photo. Roll a quarter turn. '+N+' sides.')}
-  ${c('Numbers','MGV = average of (R+G+B)÷3 over the berry (same as ImageJ). <b>UV glow</b> = berry ÷ gray card in the UV photo. <b>White brightness</b> = berry ÷ gray card in the white photo. The gray card cancels changes in the light.')}
+  ${c('Berry area','The app finds the berry outline in the white photo: everything that is not black felt, minus leaves. Seeds and dark spots inside are kept. Glare is skipped. The same outline is used on the UV photo.')}
+  ${c('Numbers','MGV = average of (R+G+B)÷3 over the berry (same as ImageJ). Also saved: the average of the darkest 10% and 20% and the brightest 10% and 20% of the berry pixels. <b>UV glow</b> = berry ÷ gray card in the UV photo. <b>White brightness</b> = berry ÷ gray card in the white photo. The gray card cancels changes in the light.')}
   ${c('Berry pixels','Found by red color in the white photo. Floor, green top, seeds, glare and the edge are left out.')}
   ${c('Days left','days left = m × UV glow + c (line from the build batch). 0–1 Use first · 2–3 Use soon · 4+ Can wait.')}
   ${c('Past best','First of: visual quality score 3, weight-loss limit, mold.')}
@@ -512,10 +554,18 @@ async function vSetup(){
     ${part(3,'Circle and gray card',`<div class="chk"><span>Berry circle</span><span>${roiTxt('food')}</span></div><div class="chk"><span>Gray card</span><span>${roiTxt('B')}</span></div>`,'Change')}
     ${part(4,'UV camera settings',P.uv?repHtml(P.uv.rep)+grayUvHtml(S.settings.baseBU):'<span class="mute">Not locked yet</span>','Lock again')}
     ${part(5,'White-light camera settings',P.white?repHtml(P.white.rep):'<span class="mute">Not locked yet</span>','Lock again')}
+    ${(()=>{const D=S.settings.dark;return `<div class="card"><div class="row"><b class="grow">6. Dark check (light leak)</b><button class="btn alt" id="dk" style="width:auto;min-height:40px;padding:0 14px">Check</button></div><div class="small" style="margin-top:6px">${D?`<div class="chk"><span>Lights off, UV settings · berry / gray card</span><span class="${D.ok?'pass':'fail'}">${D.berry.toFixed(1)} / ${D.gray.toFixed(1)} ${D.ok?'✓':'✗'}</span></div><span class="mute">${esc(D.when)}</span>`:'<span class="mute">Not done yet</span>'}</div></div>`})()}
     <button class="btn alt" id="redo" style="margin-top:6px">Redo whole setup</button>`;
     mountCam();liveWhite();
     (async()=>{try{const cs=await backCams(),c=cs.find(x=>x.deviceId===S.settings.cameraId),el=$('#camName');if(el&&c&&c.label)el.textContent=c.label}catch(e){}})();
     app.querySelectorAll('[data-part]').forEach(b=>b.onclick=()=>go('setup',{step:+b.dataset.part,single:true},false));
+    on('dk',()=>sheet(`<h2>Dark check</h2><p>Berry in the circle. Door closed. Switch <b>OFF</b> (middle). Room lights on as usual.</p><p class="small mute">The app takes one photo with the UV camera settings. It should be almost black.</p><p class="small" id="dkm"></p><div class="grid2"><button class="btn alt" id="no">Close</button><button class="btn" id="go">Check</button></div>`,(d,close)=>{d.querySelector('#no').onclick=()=>{close();vSetup()};
+      d.querySelector('#go').onclick=async()=>{const b=d.querySelector('#go'),m=d.querySelector('#dkm');if(cam.mode!=='live'){m.textContent='Needs the live camera.';return}b.disabled=true;b.textContent='Checking…';
+        const pp=(S.settings.presets.uv||{}).p;await applyPreset(pp);await sleep(settleMs(pp));const g=await grab(2),berry=circMean(g),gray=lum(g.m.B),ok=berry<8&&gray<8,now=new Date();
+        S.settings.dark={berry,gray,ok,when:now.toLocaleString()};save();
+        try{const date=ds(now),time=now.toTimeString().slice(0,8),nm='Setup_DARK_'+date+'_'+time.replace(/:/g,'')+'.jpg';await putPhotos([{id:'setup|'+nm,itemId:'setup',label:'Setup',food:FOOD,date,day:'',side:'',kind:'dark',name:nm,blob:g.blob,size:g.blob.size,thumb:g.thumb,exported:false,meta:{time:time.slice(0,5),actual:g.actual,cameraMode:cam.mode,settings:(S.settings.presets.uv||{}).rep,fruitGray:berry,swatchGray:gray,checks:'dark check '+(ok?'pass':'check')}}])}catch(e){}
+        m.innerHTML=ok?'<b style="color:var(--ok)">✓ No light leak.</b> Berry '+berry.toFixed(1)+' · gray card '+gray.toFixed(1)+'.':'<b style="color:var(--bad)">✗ Light gets in, or a light is still on.</b> Berry '+berry.toFixed(1)+' · gray card '+gray.toFixed(1)+' (should be under 8). Check the switch, then close gaps with black tape and check again.';
+        b.disabled=false;b.textContent='Check again';liveWhite()}}));
     on('redo',()=>sheet(`<h2>Redo the whole setup?</h2><p class="mute">You will go through all 5 steps again. Your saved settings stay until you replace them step by step.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Redo setup</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;d.querySelector('#yes').onclick=()=>{close();go('setup',{step:1},false)}}));
     setDock(`<button class="btn" id="dn">Done</button>`);on('dn',()=>{stack=[];go('home',{},false)});return;
   }
@@ -633,10 +683,10 @@ function vScan(){
         on('cap2',()=>vScan());on('keep',()=>{cur[need]=g;cur[need+'Checks']=checks;vScan()})});
       return}
     /* both photos of this side are in: measure */
-    const sn=sideNumbers(food,cur.uv,cur.white),ok=sn.n>=40;cur.sn=sn;
+    const sn=sideNumbers(food,cur.uv,cur.white),ok=sn.n>=40&&sn.edge<.35;cur.sn=sn;
     app.innerHTML=`${head}<h1>${N>1?'Side '+si+' measured':'Measured'}</h1><div class="thumbs"><img src="${sn.preview}" alt="Fruit pixels used (bright) and left out (dark)"><img src="${cur.uv.thumb}" alt="UV photo"></div>
      <p class="small mute">Bright = measured berry pixels.</p>
-     <div class="card"><div class="chk"><span>Berry found</span><span class="${ok?'pass':'fail'}">${ok?sn.n+' points':'Not found'}</span></div><div class="chk"><span>UV glow (berry ÷ gray card)</span><span class="num">${f2(sn.glow,4)}</span></div><div class="chk"><span>White-light brightness (berry ÷ gray swatch)</span><span class="num">${f2(sn.look,4)}</span></div></div>
+     <div class="card"><div class="chk"><span>Berry found</span><span class="${ok?'pass':'fail'}">${ok?sn.n+' points':sn.n>=40?'Outline spills onto the floor':'Not found'}</span></div>${!ok&&sn.n>=40?'<p class="small" style="color:var(--bad)">The floor around the berry is not dark enough. Check the black felt, then capture again.</p>':''}<div class="chk"><span>UV glow (berry ÷ gray card)</span><span class="num">${f2(sn.glow,4)}</span></div><div class="chk"><span>White-light brightness (berry ÷ gray swatch)</span><span class="num">${f2(sn.look,4)}</span></div></div>
      ${si<N?`<div class="note">Switch on <b>WHITE</b>, open the door. ${turnText(food,si+1,N)} Close the door.</div><div data-cam></div>`:'<div class="note">Done. Lights off.</div>'}`;
     if(si<N){mountCam();liveWhite()}
     setDock(`<button class="btn alt" id="redo">Redo this side</button><button class="btn" id="n">${si<N?'Rolled it · next side':'Finish'}</button>`,true);
@@ -649,7 +699,7 @@ function vScan(){
 function askWeigh(next){
   sheet(`<h2>Weigh and check</h2>
    <label class="f" for="wgt">Weight (g)</label><input type="number" step="0.1" min="0" inputmode="decimal" id="wgt" placeholder="e.g. 17.9">
-   <label class="f" for="rt">Room temperature (°C)</label><input type="number" step="0.1" inputmode="decimal" id="rt" value="${S.lastRoom??''}" placeholder="e.g. 21.5">
+   <label class="f" for="rt">Room temperature (°F)</label><input type="number" step="0.1" inputmode="decimal" id="rt" value="${S.lastRoom??''}" placeholder="e.g. 70.5">
    <label class="cb" style="margin-top:10px"><input type="checkbox" id="mld"> Mold or fuzz (past best: bag and throw away)</label>
    <div class="grid2" style="margin-top:12px"><button class="btn alt" id="skp">Skip</button><button class="btn" id="ok">Save scan</button></div>`,(d,close)=>{
     const done=w=>{const rt=parseFloat(d.querySelector('#rt').value);if(rt>0){S.lastRoom=rt}ctx.weigh={w,mold:d.querySelector('#mld').checked,room:rt>0?rt:null};close();next()};
@@ -657,19 +707,19 @@ function askWeigh(next){
     d.querySelector('#skp').onclick=()=>done(null)})}
 async function finishScan(W,it,food){
   app.innerHTML='<h1>Saving…</h1>';setDock('');
-  const sides=ctx.sides,glow=avg(sides.map(s=>s.sn.glow)),look=avg(sides.map(s=>s.sn.look));
+  const sides=ctx.sides,glow=avg(sides.map(s=>s.sn.glow)),look=avg(sides.map(s=>s.sn.look)),x=avgX(sides.map(s=>s.sn.x));
   const date=ds(today()),time=new Date().toTimeString().slice(0,5);
   const allCk=sides.flatMap(s=>s.checks),checks=sides.map((s,i)=>'side'+(i+1)+': '+s.checks.map(([t,o])=>t+' '+(o===null?'n/a':o?'pass':'check')).join('; ')).join(' | ');
-  const sideRows=sides.map((s,i)=>({tick:s.tick,view:viewName(food,i+1,sides.length),glow:s.sn.glow,look:s.sn.look,fruitUV:s.sn.fruitUV,fruitW:s.sn.fruitW,gu:s.sn.gu,B:s.sn.B,n:s.sn.n,uvRGB:s.sn.uvRGB,wRGB:s.sn.wRGB}));
+  const sideRows=sides.map((s,i)=>({tick:s.tick,view:viewName(food,i+1,sides.length),glow:s.sn.glow,look:s.sn.look,x:s.sn.x,fruitUV:s.sn.fruitUV,fruitW:s.sn.fruitW,gu:s.sn.gu,B:s.sn.B,n:s.sn.n,uvRGB:s.sn.uvRGB,wRGB:s.sn.wRGB}));
   let item=it,prefix,day;
   if(W){prefix='PutBack_'+safe(W.label)+'_R'+(W.rounds.length+1);day=0}
   else{if(!item){item={id:'i'+Date.now(),label:ctx.newItem.label,food,quick:!!ctx.newItem.quick,w0:ctx.newItem.w0||null,demo:false,day0:date,scans:[]};S.items.push(item)}day=dayDiff(item.day0,date);prefix='Day'+pad(day)+'_'+safe(item.label)}
   const keep=S.settings.photoMode==='research'||S.settings.keepFull||!!W,taken=new Set((await allPhotos()).map(p=>p.name.replace(/\.\w+$/,''))),names=[],recs=[],ownerId=W?'pb_'+W.id:item.id;
-  const masks=keep?await Promise.all(sides.map(s=>s.sn.mask&&s.white&&s.white.q?maskPng(s.sn.mask,s.white):null)):[];
-  sides.forEach((s,i)=>{let maskName='';for(const [k,kind] of [['white','W'],['uv','UV']]){if(!keep&&!(i===0&&k==='white'))continue;const g=s[k];let base=prefix+'_S'+(i+1)+'_'+kind,nm=base,j=2;while(taken.has(nm))nm=base+'_'+(j++);taken.add(nm);nm+='.'+extOf(g.blob);names.push(nm);
-    if(k==='white'&&masks[i])maskName=nm.replace(/\.\w+$/,'_mask.png');const swr=g.m&&g.m.Brect,sw=swr&&g.q?{x:swr.x-g.q.x,y:swr.y-g.q.y,w:swr.w,h:swr.h}:null;
+  const masks=keep?await Promise.all(sides.map(s=>s.sn.mask&&s.white&&s.white.q?maskPng(s.sn.mask,s.white):null)):[],outl=keep?await Promise.all(sides.map(s=>s.sn.mask&&s.white&&s.white.q?outlineJpg(s.sn.mask,s.white):null)):[];
+  sides.forEach((s,i)=>{let maskName='',outlineName='';for(const [k,kind] of [['white','W'],['uv','UV']]){if(!keep&&!(i===0&&k==='white'))continue;const g=s[k];let base=prefix+'_S'+(i+1)+'_'+kind,nm=base,j=2;while(taken.has(nm))nm=base+'_'+(j++);taken.add(nm);nm+='.'+extOf(g.blob);names.push(nm);
+    if(k==='white'&&masks[i])maskName=nm.replace(/\.\w+$/,'_mask.png');if(k==='white'&&outl[i])outlineName=nm.replace(/\.\w+$/,'_outline.jpg');const swr=g.m&&g.m.Brect,sw=swr&&g.q?{x:swr.x-g.q.x,y:swr.y-g.q.y,w:swr.w,h:swr.h}:null;
     const isUV=k==='uv';recs.push({id:ownerId+'|'+nm,itemId:ownerId,label:W?W.label:item.label,food,date,day,side:i+1,kind,name:nm,blob:keep?g.blob:null,size:g.blob.size,thumb:g.thumb,exported:false,
-      mask:k==='white'&&keep?masks[i]||null:null,meta:{time,sw,maskName,actual:g.actual,cameraMode:cam.mode,settings:cam.mode==='live'&&S.settings.presets[k]?S.settings.presets[k].rep:null,fruitGray:isUV?s.sn.fruitUV:s.sn.fruitW,swatchGray:isUV?s.sn.gu:s.sn.B,value:isUV?s.sn.glow:s.sn.look,n:s.sn.n,checks:s.checks.map(([t,o])=>t+' '+(o===null?'n/a':o?'pass':'check')).join('; ')}})}});
+      mask:k==='white'&&keep?masks[i]||null:null,outline:k==='white'&&keep?outl[i]||null:null,meta:{time,sw,maskName,outlineName,actual:g.actual,cameraMode:cam.mode,settings:cam.mode==='live'&&S.settings.presets[k]?S.settings.presets[k].rep:null,fruitGray:isUV?s.sn.fruitUV:s.sn.fruitW,swatchGray:isUV?s.sn.gu:s.sn.B,value:isUV?s.sn.glow:s.sn.look,n:s.sn.n,checks:s.checks.map(([t,o])=>t+' '+(o===null?'n/a':o?'pass':'check')).join('; ')}})}});
   if(!W&&keep){const tiles=sides.map(s=>s.white&&s.white.tile).filter(Boolean);
     if(tiles.length){const sz=600,cols=tiles.length>1?2:1,rows=Math.ceil(tiles.length/cols),c=document.createElement('canvas');c.width=cols*sz;c.height=rows*sz;const x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);
       tiles.forEach((t,i)=>x.drawImage(t,(i%cols)*sz,Math.floor(i/cols)*sz,sz,sz));const sb=await new Promise(res=>c.toBlob(res,'image/jpeg',.85));
@@ -677,8 +727,8 @@ async function finishScan(W,it,food){
       recs.push({id:ownerId+'|'+nm,itemId:ownerId,label:item.label,food,date,day,side:0,kind:'SHEET',name:nm,blob:sb,size:sb.size,thumb:'',exported:false,meta:{time}})}}
   const okSave=await putPhotos(recs);
   if(S.settings.photoMode==='research'){try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}}
-  if(W){W.rounds.push({date,time,sides:sideRows,glow,look,photos:names});save();stack=[['home',{}]];go('putback',{id:W.id,justDone:true},false);return}
-  item.scans.push({date,day,glow,look,sides:sideRows,time,photos:names,checks,weight:ctx.weigh?ctx.weigh.w:null,mold:!!(ctx.weigh&&ctx.weigh.mold),room:ctx.weigh?ctx.weigh.room:null});save();
+  if(W){W.rounds.push({date,time,sides:sideRows,glow,look,x,photos:names});save();stack=[['home',{}]];go('putback',{id:W.id,justDone:true},false);return}
+  item.scans.push({date,day,glow,look,x,sides:sideRows,time,photos:names,checks,weight:ctx.weigh?ctx.weigh.w:null,mold:!!(ctx.weigh&&ctx.weigh.mold),room:ctx.weigh?ctx.weigh.room:null});save();
   lastCap={itemId:item.id,sides,names,okSave,keep};
   stack=[['home',{}]];go('result',{id:item.id,checks:allCk},false)}
 
@@ -708,7 +758,7 @@ function vItem(){
   const it=S.items.find(i=>i.id===ctx.id);if(!it)return go('home',{},false);const e=evalItem(it),pb=e.pb,uc=null;
   app.innerHTML=`<h1>${esc(it.label)} · Strawberry${it.demo?'<span class="demo">Example</span>':''}</h1><p class="mute">${it.quick?'One-scan check':'Daily tracking'} · first scan ${nice(it.day0)} · ${it.scans.length} scan${it.scans.length>1?'s':''} · <span class="st ${e.status}">${e.label}</span></p>
   <div class="card"><b>UV glow by day</b><div class="fig" id="fig"><svg role="img" aria-label="UV glow by day"></svg></div></div>
-  <div class="card"><table><thead><tr><th>Day</th><th>°C</th><th>UV glow</th><th>White</th><th>Weight</th><th>Loss</th><th>Mold</th></tr></thead><tbody>${it.scans.map(s=>{const wl=weightLoss(it,s);return `<tr><td>${s.day} · ${nice(s.date)}${s.old?' *':''}</td><td class="num">${s.room??'—'}</td><td class="num">${s.glow.toFixed(4)}</td><td class="num">${s.look.toFixed(4)}</td><td class="num">${s.weight>0?s.weight:'—'}</td><td class="num">${wl!=null?wl.toFixed(1)+'%':'—'}</td><td>${s.mold?'Yes':''}</td></tr>`}).join('')}</tbody></table>${it.scans.some(s=>s.old)?'<p class="small mute">* measured with an old box and method</p>':''}</div>
+  <div class="card"><table><thead><tr><th>Day</th><th>°F</th><th>UV glow</th><th>White</th><th>Weight</th><th>Loss</th><th>Mold</th></tr></thead><tbody>${it.scans.map(s=>{const wl=weightLoss(it,s);return `<tr><td>${s.day} · ${nice(s.date)}${s.old?' *':''}</td><td class="num">${s.room??'—'}</td><td class="num">${s.glow.toFixed(4)}</td><td class="num">${s.look.toFixed(4)}</td><td class="num">${s.weight>0?s.weight:'—'}</td><td class="num">${wl!=null?wl.toFixed(1)+'%':'—'}</td><td>${s.mold?'Yes':''}</td></tr>`}).join('')}</tbody></table>${it.scans.some(s=>s.old)?'<p class="small mute">* measured with an old box and method</p>':''}</div>
   <div class="card"><b>Past best (earliest of 3 signs)</b><div class="chk"><span>Visual quality score 3</span><span class="num">${pb.byScore!=null?'Day '+pb.byScore:'—'}</span></div><div class="chk"><span>Weight loss reached ${pb.lim>0?pb.lim+'%':'the limit (not set yet)'}</span><span class="num">${pb.byWeight!=null?'Day '+pb.byWeight:'—'}</span></div><div class="chk"><span>First mold</span><span class="num">${pb.byMold!=null?'Day '+pb.byMold:'—'}</span></div><div class="chk"><span><b>Past best</b></span><b>${pb.day!=null?'Day '+pb.day:'not yet'}</b></div>
    ${it.quick?`<div class="chk"><span>Real days left after the one scan</span><b>${(()=>{const r=realLeft(it);return r==null?'wait':dlTxt(r)})()}</b></div>`:''}</div>
   ${it.quick?`<div class="card"><b>Predicted days left (first scan)</b>${flagRows(it,e)}${(()=>{const r=realLeft(it);if(r==null||!e.uvF)return'';return `<p class="small">Miss: UV ${Math.abs(e.uvF.d-r)} day${Math.abs(e.uvF.d-r)===1?'':'s'}${e.wF&&S.settings.photoMode==='research'?' · white light '+Math.abs(e.wF.d-r)+' day'+(Math.abs(e.wF.d-r)===1?'':'s'):''}</p>`})()}</div>`:''}
@@ -734,7 +784,7 @@ function vItem(){
 /* ---------- put-back test: same fruit, out and back in, 5 times ---------- */
 const range=a=>a.length?(Math.max(...a)-Math.min(...a))/avg(a)*100:null;
 function errorOf(t){const R=t.rounds;
-  if(t.mode==='same'){if(!R.length)return {1:null};const g=R.map(r=>r.sides[0].glow),l=R.map(r=>r.sides[0].look);return {1:{glow:range(g),look:range(l)}}}
+  if(t.mode==='same'){if(!R.length)return {1:null};const g=R.map(r=>r.sides[0].glow),l=R.map(r=>r.sides[0].look),ex={};for(const k of XK){const v=R.map(r=>r.sides[0].x&&r.sides[0].x[k]);ex[k]=v.every(z=>z!=null)?range(v):null}return {1:{glow:range(g),look:range(l),x:ex}}}
   const res={};const sets=VIEW_IDX[t.food];
   for(const k of VIEW_OPTS[t.food]){const idx=sets[k];if(!R.length||R.some(r=>r.sides.length<idx[idx.length-1]+1)){res[k]=null;continue}
     const g=R.map(r=>avg(idx.map(i=>r.sides[i].glow))),l=R.map(r=>avg(idx.map(i=>r.sides[i].look)));res[k]={glow:range(g),look:range(l)}}
@@ -753,7 +803,8 @@ function vPutBack(){
   app.innerHTML=`<h1>${same?'Repeatability':'4-side test'} · ${esc(t.label)}</h1><p class="mute">${nice(t.date)} · ${n} of 5 rounds</p>
   ${ctx.justDone&&n<5?`<div class="note">Saved. Take the berry out, then put it back${same?' same side up':''}.</div>`:''}
   <div class="card"><table><thead><tr><th>Round</th><th>UV glow</th><th>White</th><th></th></tr></thead><tbody>${t.rounds.map((r,i)=>`<tr><td>${i+1}</td><td class="num">${r.glow.toFixed(4)}</td><td class="num">${r.look.toFixed(4)}</td><td><button class="btn danger" data-delr="${i}" style="min-height:34px;width:auto;padding:0 10px;font-size:13px" aria-label="Delete round ${i+1}">Delete</button></td></tr>`).join('')||'<tr><td colspan="4" class="mute">No rounds yet</td></tr>'}</tbody></table></div>
-  ${n>=3?`<div class="card"><b>Measurement error</b><table><thead><tr><th></th><th>UV</th><th>White</th></tr></thead><tbody>${keys.map(k=>w[k]?`<tr><td>${same?'Same side':k+' sides'}</td><td class="num">${w[k].glow.toFixed(4)}%</td><td class="num">${w[k].look.toFixed(1)}%</td></tr>`:'').join('')}</tbody></table>
+  ${n>=3?`<div class="card"><b>Measurement error</b><table><thead><tr><th></th><th>UV</th><th>White</th></tr></thead><tbody>${keys.map(k=>w[k]?`<tr><td>${same?'Same side':k+' sides'}</td><td class="num">${w[k].glow.toFixed(1)}%</td><td class="num">${w[k].look.toFixed(1)}%</td></tr>`:'').join('')}</tbody></table>
+   ${same&&w[1]&&w[1].x?`<details style="margin-top:6px"><summary class="small">Darkest / brightest 10% and 20%</summary><table><thead><tr><th></th><th>UV</th><th>White</th></tr></thead><tbody>${[['Darkest 10%','D10'],['Darkest 20%','D20'],['Brightest 10%','B10'],['Brightest 20%','B20']].map(([t,k])=>`<tr><td>${t}</td><td class="num">${w[1].x['g'+k]!=null?w[1].x['g'+k].toFixed(1)+'%':'—'}</td><td class="num">${w[1].x['l'+k]!=null?w[1].x['l'+k].toFixed(1)+'%':'—'}</td></tr>`).join('')}</tbody></table></details>`:''}
    <p class="small mute">Goal: UV 5% or less.</p>${n<5?'<p class="small" style="color:var(--warn)">Finish 5 rounds.</p>':`<div class="seg" style="grid-template-columns:repeat(${keys.length},1fr);margin-top:6px">${keys.map(k=>`<button data-use="${k}">Use${keys.length>1?' '+k+' sides':''}</button>`).join('')}</div>`}</div>`:''}
   ${S.settings.errSource[t.food]?`<p class="small mute">In use: ${esc(S.settings.errSource[t.food])}</p>`:''}
   <button class="btn danger" id="delT" style="margin-top:10px">Delete this test</button>`;
@@ -763,7 +814,7 @@ function vPutBack(){
       d.querySelector('#yes').onclick=async()=>{await delPhotos(await pbPhotoIds(r.photos||[]));t.rounds.splice(k,1);save();close();ctx.justDone=false;vPutBack()}})});
   on('delT',()=>sheet(`<h2>Delete this test?</h2><p class="mute">All rounds and photos are removed. A measurement error already in use stays.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Delete</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;
     d.querySelector('#yes').onclick=async()=>{await delPhotos(await pbPhotoIds(null));S.tests=S.tests.filter(x=>x!==t);save();close();stack=[['home',{}]];go('putback',{},false)}}));
-  app.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{const k=+b.dataset.use,v=w[k];if(n<5||!v)return;S.settings.err[t.food]={glow:Math.max(.5,+v.glow.toFixed(4)),look:Math.max(.5,+v.look.toFixed(1))};
+  app.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{const k=+b.dataset.use,v=w[k];if(n<5||!v)return;S.settings.err[t.food]={glow:Math.max(.5,+v.glow.toFixed(2)),look:Math.max(.5,+v.look.toFixed(2)),x:v.x||null};
     if(!same)S.settings.views[t.food]=k;S.settings.errSource[t.food]=`${same?'repeatability test':'4-side test'} ${t.label}, ${n} rounds (${nice(t.date)})`;save();vPutBack()});
   setDock(n<5?`<button class="btn" id="nx">Start round ${n+1}</button>`:`<button class="btn" id="hm">Done</button>`);
   on('nx',()=>go('scan',{putback:t.id,step:0}));on('hm',()=>{stack=[];go('home',{},false)});
@@ -771,10 +822,10 @@ function vPutBack(){
 
 /* ---------- data ---------- */
 const dl1=p=>p?(p.d>=4?'4+':String(p.d)):'';
-function csv(){const r=[['label','food','example','date','day','sides','uv_glow','white_brightness','uv_glow_s1','uv_glow_s2','uv_glow_s3','uv_glow_s4','white_s1','white_s2','white_s3','white_s4','fruit_uv_R','fruit_uv_G','fruit_uv_B','fruit_white_R','fruit_white_G','fruit_white_B','weight_g','weight_loss_pct','mold','room_c','one_scan','uv_days_left_pred','white_days_left_pred','time','photos','checks','uv_glow_vs_day1','gray_card_mgv_uv']];
+function csv(){const r=[['label','food','example','date','day','sides','uv_glow','white_brightness','uv_glow_s1','uv_glow_s2','uv_glow_s3','uv_glow_s4','white_s1','white_s2','white_s3','white_s4','fruit_uv_R','fruit_uv_G','fruit_uv_B','fruit_white_R','fruit_white_G','fruit_white_B','weight_g','weight_loss_pct','mold','room_f','one_scan','uv_days_left_pred','white_days_left_pred','time','photos','checks','uv_glow_vs_day1','gray_card_mgv_uv','uv_darkest10','uv_darkest20','uv_brightest10','uv_brightest20','white_darkest10','white_darkest20','white_brightest10','white_brightest20']];
   S.items.forEach(it=>{it.scans.forEach((s,si)=>{const sd=s.sides||[],g=i=>sd[i]?sd[i].glow.toFixed(5):'',l=i=>sd[i]?sd[i].look.toFixed(5):'',q=it.quick&&si===0;
     const rgb=(key,j)=>{const v=sd.filter(x=>x[key]).map(x=>x[key][j]);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(2):''};
-    r.push([cell(it.label),it.food,it.demo?1:0,s.date,s.day,sd.length,s.glow.toFixed(5),s.look.toFixed(5),g(0),g(1),g(2),g(3),l(0),l(1),l(2),l(3),rgb('uvRGB',0),rgb('uvRGB',1),rgb('uvRGB',2),rgb('wRGB',0),rgb('wRGB',1),rgb('wRGB',2),s.weight??'',(()=>{const wl=weightLoss(it,s);return wl==null?'':wl.toFixed(2)})(),s.mold?1:0,s.room??'',it.quick?1:0,q?dl1(predict('uv',s.glow)):'',q?dl1(predict('white',s.look)):'',cell(s.time||''),cell((s.photos||[]).join(' ')),cell(s.checks||''),it.scans[0]&&it.scans[0].glow?(s.glow/it.scans[0].glow).toFixed(4):'',(()=>{const v=sd.filter(x=>x.gu!=null).map(x=>x.gu);return v.length?avg(v).toFixed(2):''})()])})});return r.map(x=>x.join(',')).join('\n')}
+    r.push([cell(it.label),it.food,it.demo?1:0,s.date,s.day,sd.length,s.glow.toFixed(5),s.look.toFixed(5),g(0),g(1),g(2),g(3),l(0),l(1),l(2),l(3),rgb('uvRGB',0),rgb('uvRGB',1),rgb('uvRGB',2),rgb('wRGB',0),rgb('wRGB',1),rgb('wRGB',2),s.weight??'',(()=>{const wl=weightLoss(it,s);return wl==null?'':wl.toFixed(2)})(),s.mold?1:0,s.room??'',it.quick?1:0,q?dl1(predict('uv',s.glow)):'',q?dl1(predict('white',s.look)):'',cell(s.time||''),cell((s.photos||[]).join(' ')),cell(s.checks||''),it.scans[0]&&it.scans[0].glow?(s.glow/it.scans[0].glow).toFixed(4):'',(()=>{const v=sd.filter(x=>x.gu!=null).map(x=>x.gu);return v.length?avg(v).toFixed(2):''})(),...XK.map(k=>s.x&&s.x[k]!=null?s.x[k].toFixed(5):'')])})});return r.map(x=>x.join(',')).join('\n')}
 /* Past best (Option D) = the EARLIEST of: blind self-score of 3 or more, weight loss reaching the limit, first mold */
 function realLeft(it){const pb=pastBest(it),last=it.scans.length?it.scans[it.scans.length-1].day:0;if(pb.day!=null)return Math.min(4,pb.day);return last>=4?4:null}
 function weightLoss(it,s){const w0=it.w0||(it.scans.find(x=>x.weight>0)||{}).weight;return w0&&s.weight>0?(w0-s.weight)/w0*100:null}
@@ -788,8 +839,8 @@ function pastBestCsv(){const r=[['label','food','past_best_day','triggered_by','
     const pu=it.quick?predict('uv',(it.scans[0]||{}).glow):null,pw=it.quick?predict('white',(it.scans[0]||{}).look):null,rl=it.quick?realLeft(it):null;r.push([cell(it.label),it.food,b.day??'',cell(b.by),b.byScore??'',b.byWeight??'',b.byMold??'',b.lim??'',n,it.quick?1:0,dl1(pu),dl1(pw),rl==null?'':(rl>=4?'4+':rl),pu&&rl!=null?Math.abs(pu.d-rl):'',pw&&rl!=null?Math.abs(pw.d-rl):'',(()=>{const ds=[b.byScore,b.byMold].filter(x=>x!=null);if(!ds.length)return'';const d=Math.min(...ds),sc=it.scans.find(x=>x.day===d);const wl=sc?weightLoss(it,sc):null;return wl==null?'':wl.toFixed(2)})()])});return r.map(x=>x.join(',')).join('\n')}
 function blindCsv(){const B=S.blind||{scores:{},meta:{},codes:{}},r=[['code','label','food','day','score','re_score']];
   Object.entries(B.scores||{}).forEach(([id,v])=>{const m=B.meta[id]||{},it=S.items.find(i=>i.id===m.itemId)||{};r.push([B.codes[id]||'',cell(it.label||''),m.food||'',m.day??'',v.a,v.b??''])});return r.map(x=>x.join(',')).join('\n')}
-function putBackCsv(){const r=[['test','food','date','round','time','side','side_name','uv_glow','white_brightness','fruit_mgv_uv','fruit_mgv_white','gray_card_mgv_uv','gray_card_mgv_white','fruit_points']];
-  S.tests.forEach(t=>t.rounds.forEach((rd,i)=>rd.sides.forEach((s,j)=>r.push([cell(t.label),t.food,t.date,i+1,rd.time,j+1,cell(s.view||''),s.glow.toFixed(5),s.look.toFixed(5),s.fruitUV.toFixed(2),s.fruitW.toFixed(2),s.gu!=null?s.gu.toFixed(2):'',s.B.toFixed(2),s.n]))));return r.map(x=>x.join(',')).join('\n')}
+function putBackCsv(){const r=[['test','food','date','round','time','side','side_name','uv_glow','white_brightness','fruit_mgv_uv','fruit_mgv_white','gray_card_mgv_uv','gray_card_mgv_white','fruit_points','uv_darkest10','uv_darkest20','uv_brightest10','uv_brightest20','white_darkest10','white_darkest20','white_brightest10','white_brightest20']];
+  S.tests.forEach(t=>t.rounds.forEach((rd,i)=>rd.sides.forEach((s,j)=>r.push([cell(t.label),t.food,t.date,i+1,rd.time,j+1,cell(s.view||''),s.glow.toFixed(5),s.look.toFixed(5),s.fruitUV.toFixed(2),s.fruitW.toFixed(2),s.gu!=null?s.gu.toFixed(2):'',s.B.toFixed(2),s.n,...XK.map(k=>s.x&&s.x[k]!=null?s.x[k].toFixed(5):'')]))));return r.map(x=>x.join(',')).join('\n')}
 function dl(text,name){saveFile(new Blob([text],{type:'text/csv'}),name).then(r=>{const el=$('#cpMsg');if(el)el.textContent=saveMsg(r)});return true}
 /* v37: one zip with everything, for review by Claude: settings, camera details, all numbers, all CSVs and (optionally) all full photos + masks */
 async function exportAll(withPhotos,info){info.textContent='Packing…';const now=new Date(),stamp=ds(now)+'_'+pad(now.getHours())+pad(now.getMinutes()),folder='FreshLight_'+(withPhotos?'ALL_':'SETTINGS_')+stamp+'/',files=[],add=(n,t)=>files.push({name:folder+n,data:typeof t==='string'?txt(t):t});
@@ -799,14 +850,14 @@ async function exportAll(withPhotos,info){info.textContent='Packing…';const no
   add('SETTINGS.txt',['FreshLight settings export','App version '+APP_VERSION+' · exported '+now.toString(),'Phone: '+navigator.userAgent,'Screen: '+screen.width+'×'+screen.height+' · camera mode: '+cam.mode,'',
     'Camera: '+((S.settings.camInfo||{}).label||S.settings.cameraId||'default'),'Setup done: '+!!S.settings.setupDone,'',
     'Berry circle: x '+pc((R.food||{}).x)+', y '+pc((R.food||{}).y)+', size '+pc((R.food||{}).s),'Gray card box: x '+pc((R.B||{}).x)+', y '+pc((R.B||{}).y)+', size '+pc((R.B||{}).s),'',
-    'UV lock:',rep('uv'),'Gray card under UV at setup: '+(S.settings.baseBU!=null?S.settings.baseBU.toFixed(1):'—'),'','White lock:',rep('white'),'Same UV and white locks: '+sameLocks(),'',
+    'UV lock:',rep('uv'),'Gray card under UV at setup: '+(S.settings.baseBU!=null?S.settings.baseBU.toFixed(1):'—'),'','White lock:',rep('white'),'Same UV and white locks: '+sameLocks(),'Dark check (lights off, UV settings): '+(S.settings.dark?('berry '+S.settings.dark.berry.toFixed(1)+' · gray '+S.settings.dark.gray.toFixed(1)+' · '+(S.settings.dark.ok?'pass':'CHECK')+' · '+S.settings.dark.when):'not done'),'Room temperature unit: °F (since app v42)','',
     'Sides per scan: '+viewsFor(FOOD)+' · mode: '+S.settings.photoMode,'Error %: '+JSON.stringify(S.settings.err),'Weight-loss limit: '+JSON.stringify(S.settings.wlimit),'Days-left lines: '+JSON.stringify(S.settings.line),'',
     'Berries: '+S.items.length+' · scans: '+S.items.reduce((a,i)=>a+i.scans.length,0)+' · repeatability tests: '+S.tests.length,'Photos: '+ph.length+' ('+ph.filter(p=>p.blob).length+' full)'+(withPhotos?'':' · not included in this export'),''].join('\n'));
   add('settings.json',JSON.stringify({appVersion:APP_VERSION,exported:now.toISOString(),userAgent:navigator.userAgent,cameraMode:cam.mode,liveCameraSettings:live,settings:S.settings},null,1));
   add('app_data.json',JSON.stringify(S,null,1));
   add('scans.csv',csv());add('repeatability.csv',putBackCsv());add('pastbest.csv',pastBestCsv());add('blindscores.csv',blindCsv());
   add('photos_metadata.csv',[META_H.concat(['full_photo_in_phone','exported_before']).join(','),...ph.map(p=>metaRow(p)+','+(p.blob?1:0)+','+(p.exported?1:0))].join('\n'));
-  if(withPhotos){const list=ph.filter(p=>p.blob);let i=0;for(const p of list){i++;if(i%10===0)info.textContent='Packing photo '+i+' of '+list.length+'…';add('photos/'+p.name,new Uint8Array(await p.blob.arrayBuffer()));if(p.mask&&p.meta&&p.meta.maskName)add('photos/'+p.meta.maskName,new Uint8Array(await p.mask.arrayBuffer()))}add('photos/IMAGEJ_CHECK.txt',IJ_HOW)}
+  if(withPhotos){const list=ph.filter(p=>p.blob);let i=0;for(const p of list){i++;if(i%10===0)info.textContent='Packing photo '+i+' of '+list.length+'…';add('photos/'+p.name,new Uint8Array(await p.blob.arrayBuffer()));if(p.mask&&p.meta&&p.meta.maskName)add('photos/'+p.meta.maskName,new Uint8Array(await p.mask.arrayBuffer()));if(p.outline&&p.meta&&p.meta.outlineName)add('photos/'+p.meta.outlineName,new Uint8Array(await p.outline.arrayBuffer()))}add('photos/IMAGEJ_CHECK.txt',IJ_HOW)}
   info.textContent='';offerExport('Export ready',files,folder.slice(0,-1)+'.zip','Share to Drive → folder "FreshLight data". Then tell Claude.')}
 function vData(){
   const w=S.settings.err,LN=S.settings.line,nScans=S.items.reduce((a,i)=>a+i.scans.length,0);
