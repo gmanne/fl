@@ -61,7 +61,7 @@ p{margin:6px 0}.mute{color:var(--mute)}.small{font-size:13px}
 input[type=range]{width:100%;accent-color:var(--acc)}
 .roi span{position:absolute;left:0;top:100%;margin-top:calc(2px / var(--z));font:600 calc(10px / var(--z)) 'IBM Plex Sans',system-ui,sans-serif;background:rgba(0,0,0,.55);color:#fff;padding:0 calc(4px / var(--z));border-radius:calc(4px / var(--z));white-space:nowrap}.roi.cur span{top:auto;bottom:100%;margin:0 0 calc(3px / var(--z));font-size:calc(13px / var(--z));background:#FFE14D;color:#000}
 .camMsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#E4F1E8;padding:20px;font-size:14px}
-.chk{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}.chk:last-child{border:0}
+.chk{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}.chk:last-child{border:0}.chk>span:first-child{flex:none}.chk>span:last-child{text-align:right;min-width:0}
 .pass{color:var(--ok);font-weight:600}.fail{color:var(--bad);font-weight:600}.na{color:var(--mute)}
 .big{border-radius:18px;padding:18px;display:flex;gap:14px;align-items:center;margin:12px 0}
 .big b{font-size:30px;letter-spacing:.02em;display:block;line-height:1.1}
@@ -100,7 +100,7 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='48';
+const APP_VERSION='50';
 /* Box: berry circle in the middle; ONE swatch behind it: 18% gray card (B). v37: no highlighter (it maxed out under UV). v38: the gray card is the ruler for BOTH lights: UV glow = berry MGV ÷ gray MGV in the UV photo (the card reflects the UV LED's faint violet light), white brightness = berry MGV ÷ gray MGV in the white photo. */
 const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
 const ROI_NAME={food:'Berry circle',B:'Gray card'};
@@ -382,7 +382,7 @@ async function lockPreset(kind){
       else{const f=Math.min(4,232/Math.max(v,8));if(e>=hi){if(iso&&iso<Math.min(I.max,800)){iso=Math.min(Math.min(I.max,800),iso*2);continue}break}e=Math.min(hi,e*f)}}
     p.exposureTime=e;if(iso)p.iso=iso;await applyPreset(p);await sleep(500);const g=await grab(1),f=clipFrac(g);v=topBright(g);
     rep.exposure='Locked · '+fmtExp(e);if(iso)rep.iso='Locked · ISO '+Math.round(iso);
-    rep.clip='Berry brightest 2%: '+v.toFixed(0)+(v>245?' (too bright)':v<200?' (dim)':' ✓')+' · maxed out '+(f*100).toFixed(1)+'% · '+(k+1)+' test photos'}
+    rep.clip='Top 2%: '+v.toFixed(0)+(v>245?' (too bright)':v<200?' (dim)':' ✓')+' · maxed '+(f*100).toFixed(1)+'%'}
   else await applyPreset(p);
   S.settings.presets[kind]={p,rep};save();return rep}
 const sameLocks=()=>{const u=(S.settings.presets.uv||{}).p,w=(S.settings.presets.white||{}).p;return !!(u&&w&&u.exposureTime&&u.exposureTime===w.exposureTime&&u.iso===w.iso)};
@@ -867,6 +867,7 @@ function vPutBack(){
   ${ctx.justDone&&n<5?`<div class="note">Saved. Take the berry out, then put it back${same?' same side up':''}.</div>`:''}
   <div class="card"><table><thead><tr><th>Round</th><th>UV glow</th><th>White</th><th></th></tr></thead><tbody>${t.rounds.map((r,i)=>`<tr><td>${i+1}</td><td class="num">${r.glow.toFixed(4)}</td><td class="num">${r.look.toFixed(4)}</td><td><button class="btn danger" data-delr="${i}" style="min-height:34px;width:auto;padding:0 10px;font-size:13px" aria-label="Delete round ${i+1}">Delete</button></td></tr>`).join('')||'<tr><td colspan="4" class="mute">No rounds yet</td></tr>'}</tbody></table></div>
   ${n>=3?`<div class="card"><b>Measurement error</b><table><thead><tr><th></th><th>UV</th><th>White</th></tr></thead><tbody>${keys.map(k=>w[k]?`<tr><td>${same?'Same side':k+' sides'}</td><td class="num">${w[k].glow.toFixed(1)}%</td><td class="num">${w[k].look.toFixed(1)}%</td></tr>`:'').join('')}</tbody></table>
+   ${same&&w[1]&&w[1].x?`<p class="small" style="margin:8px 0 2px"><b>Color values</b> (goal: under 5%)</p><table><thead><tr><th></th><th>UV</th><th>White</th></tr></thead><tbody>${[['Red value','R'],['Green value','G'],['Blue value','Bl']].map(([t,k])=>`<tr><td>${t}</td><td class="num">${w[1].x['g'+k]!=null?w[1].x['g'+k].toFixed(1)+'%':'—'}</td><td class="num">${w[1].x['l'+k]!=null?w[1].x['l'+k].toFixed(1)+'%':'—'}</td></tr>`).join('')}</tbody></table>`:''}
    ${same&&w[1]&&w[1].x?`<details style="margin-top:6px"><summary class="small">Darkest / brightest 10% and 20%</summary><table><thead><tr><th></th><th>UV</th><th>White</th></tr></thead><tbody>${[['Darkest 10%','D10'],['Darkest 20%','D20'],['Brightest 10%','B10'],['Brightest 20%','B20']].map(([t,k])=>`<tr><td>${t}</td><td class="num">${w[1].x['g'+k]!=null?w[1].x['g'+k].toFixed(1)+'%':'—'}</td><td class="num">${w[1].x['l'+k]!=null?w[1].x['l'+k].toFixed(1)+'%':'—'}</td></tr>`).join('')}</tbody></table></details>`:''}
    <p class="small mute">Goal: UV 5% or less.</p>${n<5?'<p class="small" style="color:var(--warn)">Finish 5 rounds.</p>':`<div class="seg" style="grid-template-columns:repeat(${keys.length},1fr);margin-top:6px">${keys.map(k=>`<button data-use="${k}">Use${keys.length>1?' '+k+' sides':''}</button>`).join('')}</div>`}</div>`:''}
   ${S.settings.errSource[t.food]?`<p class="small mute">In use: ${esc(S.settings.errSource[t.food])}</p>`:''}
