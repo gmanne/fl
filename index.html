@@ -100,7 +100,7 @@ const $=s=>document.querySelector(s), app=$('#app'), dock=$('#dock');
 const KEY='freshlight-v1';
 const FOODS={strawberry:{name:'Strawberry',code:'S'}};   /* strawberries only (plan revision 13+); tomatoes are a future study */
 const FOOD='strawberry';
-const APP_VERSION='47';
+const APP_VERSION='48';
 /* Box: berry circle in the middle; ONE swatch behind it: 18% gray card (B). v37: no highlighter (it maxed out under UV). v38: the gray card is the ruler for BOTH lights: UV glow = berry MGV ÷ gray MGV in the UV photo (the card reflects the UV LED's faint violet light), white brightness = berry MGV ÷ gray MGV in the white photo. */
 const ROIS0={food:{x:.5,y:.5,s:.40},B:{x:.59,y:.70,s:.045}};  /* box version 18 (120 mm box, Ø60 circle, 15 mm swatches 43 mm behind, lens about 144 mm above the floor); earlier box version 13+: phone portrait, top toward the door; swatches behind the circle: gray on your right, highlighter on your left (seen from behind) */
 const ROI_NAME={food:'Berry circle',B:'Gray card'};
@@ -180,9 +180,11 @@ const BAND=d=>d<=1?{k:'first',name:'Use first'}:d<=3?{k:'soon',name:'Use soon'}:
 const dlTxt=d=>d==null?'—':d>=4?'4 or more':String(d);
 function predict(kind,v){const L=(S.settings.line||{})[kind]||{};if(L.m==null||L.c==null||!isFinite(L.m)||!isFinite(L.c)||v==null)return null;
   const raw=L.m*v+L.c,d=Math.max(0,Math.min(4,Math.round(raw)));return Object.assign({d,raw},BAND(d))}
+const LVAR={M:'all colors (M)',R:'red value',G:'green value',B:'blue value'};
+function scanVal(s,kind){const L=(S.settings.line||{})[kind]||{},v=L.v||'M';if(!s)return null;if(v==='M')return kind==='uv'?s.glow:s.look;const k=(kind==='uv'?'g':'l')+(v==='B'?'Bl':v);return s.x&&s.x[k]!=null?s.x[k]:null}
 function evalItem(it){
   const last=it.scans[it.scans.length-1],first=it.scans[0],pb=pastBest(it);let status,label,detail;
-  const uvF=it.quick?predict('uv',first.glow):null,wF=it.quick?predict('white',first.look):null;
+  const uvF=it.quick?predict('uv',scanVal(first,'uv')):null,wF=it.quick?predict('white',scanVal(first,'white')):null;
   if(it.quick){status=uvF?uvF.k:'day0';label=uvF?(uvF.d>=4?'4+ days':uvF.d+(uvF.d===1?' day':' days'))+' · '+uvF.name:'One scan saved';detail=uvF?'About '+dlTxt(uvF.d)+' day'+(uvF.d===1?'':'s')+' left before it goes bad':'Enter the UV days-left line in Your data → Method settings to get a prediction'}
   else if(pb.day!=null){status='past';label='Past best';detail='Day '+pb.day+' ('+pb.by+')'}
   else if(it.scans.length===1){status='day0';label='Day 0 saved';detail='Scan and weigh it again tomorrow'}
@@ -334,15 +336,15 @@ function maskedGray(fp,m,uv){const d=fp.d,lim=uv?250:245;let r=0,g=0,b=0,c=0;con
   const lo=f=>{const k=Math.max(1,Math.round(c*f));let t=0;for(let i=0;i<k;i++)t+=a[i];return t/k},hi=f=>{const k=Math.max(1,Math.round(c*f));let t=0;for(let i=c-k;i<c;i++)t+=a[i];return t/k};
   return {gray:s/c,rgb:[r/c,g/c,b/c],n:c,d10:lo(.1),d20:lo(.2),b10:hi(.1),b20:hi(.2)}}
 /* the 8 extra numbers (berry part ÷ gray card), keys: g = UV glow, l = white-light brightness; D = darkest, B = brightest */
-const XK=['gD10','gD20','gB10','gB20','lD10','lD20','lB10','lB20'];
-const XNAME={gD10:'UV darkest 10%',gD20:'UV darkest 20%',gB10:'UV brightest 10%',gB20:'UV brightest 20%',lD10:'White darkest 10%',lD20:'White darkest 20%',lB10:'White brightest 10%',lB20:'White brightest 20%'};
+const XK=['gR','gG','gBl','lR','lG','lBl','gD10','gD20','gB10','gB20','lD10','lD20','lB10','lB20'];
+const XNAME={gR:'UV red value',gG:'UV green value',gBl:'UV blue value',lR:'White red value',lG:'White green value',lBl:'White blue value',gD10:'UV darkest 10%',gD20:'UV darkest 20%',gB10:'UV brightest 10%',gB20:'UV brightest 20%',lD10:'White darkest 10%',lD20:'White darkest 20%',lB10:'White brightest 10%',lB20:'White brightest 20%'};
 const avgX=list=>{const o={};for(const k of XK){const v=list.map(x=>x&&x[k]).filter(z=>z!=null);o[k]=v.length?avg(v):null}return o};
 function maskPreview(fp,m){const c=document.createElement('canvas');c.width=fp.w;c.height=fp.h;const x=c.getContext('2d'),im=x.createImageData(fp.w,fp.h);
   for(let i=0;i<m.length;i++){if(m[i]){im.data[4*i]=fp.d[4*i];im.data[4*i+1]=fp.d[4*i+1];im.data[4*i+2]=fp.d[4*i+2]}else{const g=(fp.d[4*i]+fp.d[4*i+1]+fp.d[4*i+2])/3*.3;im.data[4*i]=im.data[4*i+1]=im.data[4*i+2]=g}im.data[4*i+3]=255}x.putImageData(im,0,0);return c.toDataURL('image/jpeg',.8)}
 /* one side = one UV photo + one white photo, fruit not moved in between */
 function sideNumbers(food,u,w){const m=fruitMask(w),fu=maskedGray(u.fp,m,true),fw=maskedGray(w.fp,m,false);
   const gu=lum(u.m.B),B=lum(w.m.B);  /* v38: same formula for both lights: berry MGV ÷ gray card MGV from the same photo */
-  const G=Math.max(1,gu),Bb=Math.max(1,B),x={gD10:fu.d10/G,gD20:fu.d20/G,gB10:fu.b10/G,gB20:fu.b20/G,lD10:fw.d10/Bb,lD20:fw.d20/Bb,lB10:fw.b10/Bb,lB20:fw.b20/Bb};
+  const G=Math.max(1,gu),Bb=Math.max(1,B),x={gR:fu.rgb[0]/Math.max(1,u.m.B[0]),gG:fu.rgb[1]/Math.max(1,u.m.B[1]),gBl:fu.rgb[2]/Math.max(1,u.m.B[2]),lR:fw.rgb[0]/Math.max(1,w.m.B[0]),lG:fw.rgb[1]/Math.max(1,w.m.B[1]),lBl:fw.rgb[2]/Math.max(1,w.m.B[2]),gD10:fu.d10/G,gD20:fu.d20/G,gB10:fu.b10/G,gB20:fu.b20/G,lD10:fw.d10/Bb,lD20:fw.d20/Bb,lB10:fw.b10/Bb,lB20:fw.b20/Bb};
   return {glow:fu.gray/G,look:fw.gray/Bb,x,fruitUV:fu.gray,fruitW:fw.gray,gu,B,n:fw.n,
     uvRGB:fu.rgb,wRGB:fw.rgb,Bw:w.m.B,preview:maskPreview(w.fp,m),mask:m,edge:m.edge||0}}
 const fmtExp=e=>{const s=e*1e-4;return s>=1?s.toFixed(1)+' s':'1/'+Math.round(1/s)+' s'};
@@ -795,7 +797,7 @@ async function finishScan(W,it,food){
 
 /* ---------- result ---------- */
 function flagRows(it,e){const L=S.settings.line||{},research=S.settings.photoMode==='research';
-  const row=(kind,f)=>{const l=L[kind]||{};return `<div class="chk"><span>${kind==='uv'?'From UV glow':'From white-light brightness'}${l.m!=null?` (line: ${l.m} × ${kind==='uv'?'UV glow':'brightness'} ${l.c<0?'− '+Math.abs(l.c):'+ '+l.c})`:' (line not set)'}</span><span class="${f?(f.k==='first'?'fail':f.k==='soon'?'na':'pass'):'na'}">${f?dlTxt(f.d)+' · '+f.name:'—'}</span></div>`};
+  const row=(kind,f)=>{const l=L[kind]||{};return `<div class="chk"><span>${kind==='uv'?'From the UV photo':'From the white-light photo'}${l.m!=null?` (line: ${l.m} × ${kind==='uv'?'UV':'white'} ${LVAR[l.v||'M']} ${l.c<0?'− '+Math.abs(l.c):'+ '+l.c})`:' (line not set)'}</span><span class="${f?(f.k==='first'?'fail':f.k==='soon'?'na':'pass'):'na'}">${f?dlTxt(f.d)+' · '+f.name:'—'}</span></div>`};
   return row('uv',e.uvF)+(research?row('white',e.wF):'')}
 function vResult(){
   const it=S.items.find(i=>i.id===ctx.id);if(!it)return go('home',{},false);const e=evalItem(it),l=e.last,research=S.settings.photoMode==='research';
@@ -883,10 +885,10 @@ function vPutBack(){
 
 /* ---------- data ---------- */
 const dl1=p=>p?(p.d>=4?'4+':String(p.d)):'';
-function csv(){const r=[['label','food','example','date','day','sides','uv_glow','white_brightness','uv_glow_s1','uv_glow_s2','uv_glow_s3','uv_glow_s4','white_s1','white_s2','white_s3','white_s4','fruit_uv_R','fruit_uv_G','fruit_uv_B','fruit_white_R','fruit_white_G','fruit_white_B','weight_g','weight_loss_pct','mold','room_f','one_scan','uv_days_left_pred','white_days_left_pred','time','photos','checks','uv_glow_vs_day1','gray_card_mgv_uv','uv_darkest10','uv_darkest20','uv_brightest10','uv_brightest20','white_darkest10','white_darkest20','white_brightest10','white_brightest20']];
+function csv(){const r=[['label','food','example','date','day','sides','uv_glow','white_brightness','uv_glow_s1','uv_glow_s2','uv_glow_s3','uv_glow_s4','white_s1','white_s2','white_s3','white_s4','fruit_uv_R','fruit_uv_G','fruit_uv_B','fruit_white_R','fruit_white_G','fruit_white_B','weight_g','weight_loss_pct','mold','room_f','one_scan','uv_days_left_pred','white_days_left_pred','time','photos','checks','uv_glow_vs_day1','gray_card_mgv_uv','uv_red_value','uv_green_value','uv_blue_value','white_red_value','white_green_value','white_blue_value','uv_darkest10','uv_darkest20','uv_brightest10','uv_brightest20','white_darkest10','white_darkest20','white_brightest10','white_brightest20']];
   S.items.forEach(it=>{it.scans.forEach((s,si)=>{const sd=s.sides||[],g=i=>sd[i]?sd[i].glow.toFixed(5):'',l=i=>sd[i]?sd[i].look.toFixed(5):'',q=it.quick&&si===0;
     const rgb=(key,j)=>{const v=sd.filter(x=>x[key]).map(x=>x[key][j]);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(2):''};
-    r.push([cell(it.label),it.food,it.demo?1:0,s.date,s.day,sd.length,s.glow.toFixed(5),s.look.toFixed(5),g(0),g(1),g(2),g(3),l(0),l(1),l(2),l(3),rgb('uvRGB',0),rgb('uvRGB',1),rgb('uvRGB',2),rgb('wRGB',0),rgb('wRGB',1),rgb('wRGB',2),s.weight??'',(()=>{const wl=weightLoss(it,s);return wl==null?'':wl.toFixed(2)})(),s.mold?1:0,s.room??'',it.quick?1:0,q?dl1(predict('uv',s.glow)):'',q?dl1(predict('white',s.look)):'',cell(s.time||''),cell((s.photos||[]).join(' ')),cell(s.checks||''),it.scans[0]&&it.scans[0].glow?(s.glow/it.scans[0].glow).toFixed(4):'',(()=>{const v=sd.filter(x=>x.gu!=null).map(x=>x.gu);return v.length?avg(v).toFixed(2):''})(),...XK.map(k=>s.x&&s.x[k]!=null?s.x[k].toFixed(5):'')])})});return r.map(x=>x.join(',')).join('\n')}
+    r.push([cell(it.label),it.food,it.demo?1:0,s.date,s.day,sd.length,s.glow.toFixed(5),s.look.toFixed(5),g(0),g(1),g(2),g(3),l(0),l(1),l(2),l(3),rgb('uvRGB',0),rgb('uvRGB',1),rgb('uvRGB',2),rgb('wRGB',0),rgb('wRGB',1),rgb('wRGB',2),s.weight??'',(()=>{const wl=weightLoss(it,s);return wl==null?'':wl.toFixed(2)})(),s.mold?1:0,s.room??'',it.quick?1:0,q?dl1(predict('uv',scanVal(s,'uv'))):'',q?dl1(predict('white',scanVal(s,'white'))):'',cell(s.time||''),cell((s.photos||[]).join(' ')),cell(s.checks||''),it.scans[0]&&it.scans[0].glow?(s.glow/it.scans[0].glow).toFixed(4):'',(()=>{const v=sd.filter(x=>x.gu!=null).map(x=>x.gu);return v.length?avg(v).toFixed(2):''})(),...XK.map(k=>s.x&&s.x[k]!=null?s.x[k].toFixed(5):'')])})});return r.map(x=>x.join(',')).join('\n')}
 /* Past best (Option D) = the EARLIEST of: blind self-score of 3 or more, weight loss reaching the limit, first mold */
 function realLeft(it){const pb=pastBest(it),last=it.scans.length?it.scans[it.scans.length-1].day:0;if(pb.day!=null)return Math.min(4,pb.day);return last>=4?4:null}
 function weightLoss(it,s){const w0=it.w0||(it.scans.find(x=>x.weight>0)||{}).weight;return w0&&s.weight>0?(w0-s.weight)/w0*100:null}
@@ -897,10 +899,10 @@ function pastBest(it){const lim=(S.settings.wlimit||{})[it.food],B=S.blind||{sco
   return {byScore,byWeight,byMold,lim,day:d,by:c.filter(x=>x[0]===d).map(x=>x[1]).join(' + ')}}
 function pastBestCsv(){const r=[['label','food','past_best_day','triggered_by','day_blind_score_3','day_weight_limit','day_mold','weight_limit_pct','sheets_scored','one_scan','uv_days_left_pred','white_days_left_pred','real_days_left','uv_miss_days','white_miss_days','weight_loss_at_score3_or_mold']];
   S.items.filter(i=>!i.demo).forEach(it=>{const b=pastBest(it),n=Object.keys((S.blind||{}).scores||{}).filter(id=>((S.blind.meta||{})[id]||{}).itemId===it.id).length;
-    const pu=it.quick?predict('uv',(it.scans[0]||{}).glow):null,pw=it.quick?predict('white',(it.scans[0]||{}).look):null,rl=it.quick?realLeft(it):null;r.push([cell(it.label),it.food,b.day??'',cell(b.by),b.byScore??'',b.byWeight??'',b.byMold??'',b.lim??'',n,it.quick?1:0,dl1(pu),dl1(pw),rl==null?'':(rl>=4?'4+':rl),pu&&rl!=null?Math.abs(pu.d-rl):'',pw&&rl!=null?Math.abs(pw.d-rl):'',(()=>{const ds=[b.byScore,b.byMold].filter(x=>x!=null);if(!ds.length)return'';const d=Math.min(...ds),sc=it.scans.find(x=>x.day===d);const wl=sc?weightLoss(it,sc):null;return wl==null?'':wl.toFixed(2)})()])});return r.map(x=>x.join(',')).join('\n')}
+    const pu=it.quick?predict('uv',scanVal(it.scans[0],'uv')):null,pw=it.quick?predict('white',scanVal(it.scans[0],'white')):null,rl=it.quick?realLeft(it):null;r.push([cell(it.label),it.food,b.day??'',cell(b.by),b.byScore??'',b.byWeight??'',b.byMold??'',b.lim??'',n,it.quick?1:0,dl1(pu),dl1(pw),rl==null?'':(rl>=4?'4+':rl),pu&&rl!=null?Math.abs(pu.d-rl):'',pw&&rl!=null?Math.abs(pw.d-rl):'',(()=>{const ds=[b.byScore,b.byMold].filter(x=>x!=null);if(!ds.length)return'';const d=Math.min(...ds),sc=it.scans.find(x=>x.day===d);const wl=sc?weightLoss(it,sc):null;return wl==null?'':wl.toFixed(2)})()])});return r.map(x=>x.join(',')).join('\n')}
 function blindCsv(){const B=S.blind||{scores:{},meta:{},codes:{}},r=[['code','label','food','day','score','re_score']];
   Object.entries(B.scores||{}).forEach(([id,v])=>{const m=B.meta[id]||{},it=S.items.find(i=>i.id===m.itemId)||{};r.push([B.codes[id]||'',cell(it.label||''),m.food||'',m.day??'',v.a,v.b??''])});return r.map(x=>x.join(',')).join('\n')}
-function putBackCsv(){const r=[['test','food','date','round','time','side','side_name','uv_glow','white_brightness','fruit_mgv_uv','fruit_mgv_white','gray_card_mgv_uv','gray_card_mgv_white','fruit_points','uv_darkest10','uv_darkest20','uv_brightest10','uv_brightest20','white_darkest10','white_darkest20','white_brightest10','white_brightest20']];
+function putBackCsv(){const r=[['test','food','date','round','time','side','side_name','uv_glow','white_brightness','fruit_mgv_uv','fruit_mgv_white','gray_card_mgv_uv','gray_card_mgv_white','fruit_points','uv_red_value','uv_green_value','uv_blue_value','white_red_value','white_green_value','white_blue_value','uv_darkest10','uv_darkest20','uv_brightest10','uv_brightest20','white_darkest10','white_darkest20','white_brightest10','white_brightest20']];
   S.tests.forEach(t=>t.rounds.forEach((rd,i)=>rd.sides.forEach((s,j)=>r.push([cell(t.label),t.food,t.date,i+1,rd.time,j+1,cell(s.view||''),s.glow.toFixed(5),s.look.toFixed(5),s.fruitUV.toFixed(2),s.fruitW.toFixed(2),s.gu!=null?s.gu.toFixed(2):'',s.B.toFixed(2),s.n,...XK.map(k=>s.x&&s.x[k]!=null?s.x[k].toFixed(5):'')]))));return r.map(x=>x.join(',')).join('\n')}
 function dl(text,name){saveFile(new Blob([text],{type:'text/csv'}),name).then(r=>{const el=$('#cpMsg');if(el)el.textContent=saveMsg(r)});return true}
 /* v37: one zip with everything, for review by Claude: settings, camera details, all numbers, all CSVs and (optionally) all full photos + masks */
@@ -942,8 +944,8 @@ function vData(){
    <div class="grid2"><div><label class="f" for="wg">UV error %</label><input type="number" step="0.1" id="wg" value="${w[FOOD].glow}"></div><div><label class="f" for="wlk">White error %</label><input type="number" step="0.1" id="wlk" value="${w[FOOD].look}"></div></div>
    <p class="small mute">${S.settings.errSource[FOOD]?esc(S.settings.errSource[FOOD]):'Placeholders until the repeatability test'}</p>
    <label class="f" for="wx">Weight-loss limit % (from the pilot)</label><input type="number" step="0.1" id="wx" value="${(S.settings.wlimit||{})[FOOD]??''}" placeholder="not set">
-   <label class="f">UV line: days left = m × UV glow + c</label><div class="grid2"><input type="number" step="any" id="um" aria-label="UV m" value="${(LN.uv||{}).m??''}" placeholder="m"><input type="number" step="any" id="uc" aria-label="UV c" value="${(LN.uv||{}).c??''}" placeholder="c"></div>
-   <label class="f">White line: days left = m × brightness + c</label><div class="grid2"><input type="number" step="any" id="wm" aria-label="White m" value="${(LN.white||{}).m??''}" placeholder="m"><input type="number" step="any" id="wc" aria-label="White c" value="${(LN.white||{}).c??''}" placeholder="c"></div>
+   <label class="f">UV line: days left = m × UV number + c</label><select id="uv_v" aria-label="UV number">${Object.entries(LVAR).map(([k,n])=>`<option value="${k}" ${((LN.uv||{}).v||'M')===k?'selected':''}>${n}</option>`).join('')}</select><div class="grid2"><input type="number" step="any" id="um" aria-label="UV m" value="${(LN.uv||{}).m??''}" placeholder="m"><input type="number" step="any" id="uc" aria-label="UV c" value="${(LN.uv||{}).c??''}" placeholder="c"></div>
+   <label class="f">White line: days left = m × white number + c</label><select id="wv_v" aria-label="White number">${Object.entries(LVAR).map(([k,n])=>`<option value="${k}" ${((LN.white||{}).v||'M')===k?'selected':''}>${n}</option>`).join('')}</select><div class="grid2"><input type="number" step="any" id="wm" aria-label="White m" value="${(LN.white||{}).m??''}" placeholder="m"><input type="number" step="any" id="wc" aria-label="White c" value="${(LN.white||{}).c??''}" placeholder="c"></div>
    <button class="btn" id="sv" style="margin-top:10px">Save settings</button>`)}
   ${det('Mode: '+(S.settings.photoMode==='research'?'Research':'Everyday'),`<div class="seg" style="grid-template-columns:1fr 1fr"><button data-pm="research" class="${S.settings.photoMode==='research'?'on':''}">Research</button><button data-pm="everyday" class="${S.settings.photoMode==='everyday'?'on':''}">Everyday</button></div>
    <p class="small mute">Research: all photos and checks. Everyday: one scan, days left, numbers only.</p>${S.settings.photoMode==='everyday'?`<label class="cb"><input type="checkbox" id="kf" ${S.settings.keepFull?'checked':''}> Keep full photos</label>`:''}`)}
@@ -987,7 +989,7 @@ function vData(){
     d.querySelector('#yes').onclick=async()=>{const ex=(await allPhotos()).filter(p=>p.blob&&p.exported&&isPhoto(p)&&(p.gh||!ghOn()));await putPhotos(ex.map(p=>Object.assign(p,{blob:null})));close();vData();$('#phMsg').textContent=ex.length+' full photos removed; previews kept.'}}));
   on('sv',()=>{const g=id=>parseFloat($('#'+id).value);if(g('wg')>0)w[FOOD].glow=g('wg');if(g('wlk')>0)w[FOOD].look=g('wlk');
     S.settings.wlimit=S.settings.wlimit||{};S.settings.wlimit[FOOD]=g('wx')>0?g('wx'):null;
-    const num=id=>{const v=parseFloat($('#'+id).value);return isFinite(v)?v:null};S.settings.line={uv:{m:num('um'),c:num('uc')},white:{m:num('wm'),c:num('wc')}};save();$('#sv').textContent='Saved'});
+    const num=id=>{const v=parseFloat($('#'+id).value);return isFinite(v)?v:null};S.settings.line={uv:{v:$('#uv_v').value,m:num('um'),c:num('uc')},white:{v:$('#wv_v').value,m:num('wm'),c:num('wc')}};save();$('#sv').textContent='Saved'});
   on('dm',()=>{const had=S.items.some(i=>i.demo);S.items=S.items.filter(i=>!i.demo).concat(had?[]:demoItems());save();vData()});
   on('wipe',()=>sheet(`<h2>Delete everything?</h2><p class="mute">All items, scans, put-back tests, photos, setup and settings will be removed from this phone. Export first if you need them.</p><div class="grid2"><button class="btn alt" id="no">Cancel</button><button class="btn danger" id="yes">Delete all</button></div>`,(d,close)=>{d.querySelector('#no').onclick=close;d.querySelector('#yes').onclick=async()=>{await clearPhotos();S=fresh();S.items=[];save();close();stack=[];go('home',{},false)}}));
   setDock('');
